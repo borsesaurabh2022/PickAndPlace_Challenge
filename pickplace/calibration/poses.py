@@ -76,6 +76,28 @@ def read_detections(path) -> tuple[list[Detection], dict]:
     return parts, info
 
 
+def read_pick_targets(path) -> tuple[list[PickTarget], dict]:
+    """Read Part 2's poses.json. Returns the pick targets and the other entries (source, ...)."""
+    path = Path(path)
+    if not path.is_file():
+        raise InputError(ErrorCode.POSES_MISSING, f"Poses file not found: {path} (run Part 2 first)")
+    try:
+        data = json.loads(path.read_text())
+        targets = [
+            PickTarget(
+                part_id=t["part_id"],
+                pick=Pose(**t["pick"]),
+                approach=Pose(**t["approach"]),
+                in_calibrated_area=t["in_calibrated_area"],
+            )
+            for t in data["targets"]
+        ]
+    except (json.JSONDecodeError, KeyError, TypeError) as error:
+        raise InputError(ErrorCode.POSES_INVALID, f"Poses file is not valid Part 2 output: {path}") from error
+    info = {key: value for key, value in data.items() if key != "targets"}
+    return targets, info
+
+
 def save_poses(targets: list[PickTarget], out_dir, info: dict | None = None) -> Path:
     """Write poses.json into out_dir and return its path."""
     out_dir = Path(out_dir)

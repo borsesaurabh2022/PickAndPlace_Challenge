@@ -20,6 +20,8 @@ class ErrorCode(str, Enum):
     CALIBRATION_INVALID = "CalibrationInvalid"  # calibration file broken, or its points disagree
     DETECTIONS_MISSING = "DetectionsMissing"  # detections file from Part 1 not found
     DETECTIONS_INVALID = "DetectionsInvalid"  # detections file is not readable as Part 1 output
+    POSES_MISSING = "PosesMissing"  # poses file from Part 2 not found
+    POSES_INVALID = "PosesInvalid"  # poses file is not readable as Part 2 output
 
     # robot and cycle
     EMERGENCY_STOP = "EmergencyStop"  # emergency stop active: motion refused or interrupted
