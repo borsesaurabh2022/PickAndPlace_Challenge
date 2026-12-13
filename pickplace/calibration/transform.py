@@ -30,17 +30,17 @@ class Calibration:
         robot_points = np.asarray(robot_points, dtype=float)
         if pixels.ndim != 2 or pixels.shape[1] != 2 or pixels.shape != robot_points.shape:
             raise InputError(ErrorCode.CALIBRATION_INVALID,
-                             "Calibration needs matching lists of (u, v) and (x, y) points")
+                             "Calibration points must be matching (u, v) and (x, y) pairs")
         if len(pixels) < 3:
             raise InputError(ErrorCode.CALIBRATION_INVALID,
-                             f"Calibration needs at least 3 points, got {len(pixels)}")
+                             f"Calibration needs at least 3 points (got {len(pixels)})")
 
         # Solve [u v 1] @ M = [x y] for the 3 x 2 matrix M in the least-squares sense.
         design = np.column_stack([pixels, np.ones(len(pixels))])
         m, _, rank, _ = np.linalg.lstsq(design, robot_points, rcond=None)
         if rank < 3:
             raise InputError(ErrorCode.CALIBRATION_INVALID,
-                             "Calibration points lie on one line, unable to fit the mapping")
+                             "Calibration points lie on one line")
 
         # With only one spare point the error spreads over all points, so we report how far
         # they disagree rather than guessing which one is wrong.
@@ -48,8 +48,8 @@ class Calibration:
         if residuals.max() > max_residual_mm:
             raise InputError(
                 ErrorCode.CALIBRATION_INVALID,
-                f"Calibration points disagree by up to {residuals.max():.1f} mm, "
-                "unable to trust the calibration (typo or swapped point?)",
+                f"Calibration points inconsistent by {residuals.max():.1f} mm "
+                "(check for a typo or swapped point)",
             )
 
         self.matrix = m[:2].T  # 2 x 2, robot = matrix @ (u, v) + offset
@@ -63,20 +63,19 @@ class Calibration:
         path = Path(path)
         if not path.is_file():
             raise InputError(ErrorCode.CALIBRATION_MISSING,
-                             f"Calibration file {path} not found, unable to convert pixels")
+                             f"Calibration file not found: {path}")
         try:
             data = yaml.safe_load(path.read_text())
         except yaml.YAMLError as error:
             raise InputError(ErrorCode.CALIBRATION_INVALID,
-                             f"Calibration file {path} is not valid YAML, unable to read it") from error
+                             f"Calibration file is not valid YAML: {path}") from error
         try:
             pixels = [p["pixel"] for p in data["points"]]
             robot_points = [p["robot"] for p in data["points"]]
             resolution = data.get("camera_resolution", (640, 480))
         except (KeyError, TypeError, AttributeError) as error:
             raise InputError(ErrorCode.CALIBRATION_INVALID,
-                             f"Calibration file {path} needs 'points' with 'pixel' and 'robot' "
-                             "entries, unable to read it") from error
+                             f"Calibration file lacks 'points' with 'pixel' and 'robot': {path}") from error
         return cls(pixels, robot_points, resolution)
 
     def scale_to_camera(self, u: float, v: float, image_size) -> tuple[float, float]:
@@ -90,8 +89,8 @@ class Calibration:
         if abs(width / height - cam_width / cam_height) > 0.01:
             raise InputError(
                 ErrorCode.INVALID_IMAGE,
-                f"Image is {width}x{height} but the calibration is for a {cam_width}x{cam_height} "
-                "camera, unable to convert its pixels (aspect ratio differs)",
+                f"Image {width}x{height} does not match the {cam_width}x{cam_height} calibration "
+                "(different aspect ratio)",
             )
         return u * cam_width / width, v * cam_height / height
 

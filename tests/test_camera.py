@@ -88,7 +88,7 @@ def test_failed_read_reconnects(caplog):
     assert frame.image.mean() == 200  # the frame comes from the new connection
     assert broken.released  # the failed connection was dropped, not reused
     assert waits == [1.0]  # one retry was enough
-    assert "[WebcamReadFailed] : Webcam 0 is open but returned no frame" in caplog.text
+    assert "[WebcamReadFailed] : Webcam 0 returned no frame" in caplog.text
 
 
 def test_falls_back_to_local_image(tmp_path, caplog):

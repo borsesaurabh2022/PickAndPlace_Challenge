@@ -1,7 +1,7 @@
 """Error codes and error types shared by all parts.
 
 Every error prints as "[Code] : message", for example
-"[WebcamMissing] : Webcam 0 not available, unable to open it (...)".
+"[WebcamMissing] : Webcam 0 not available (disconnected, in use or no permission)".
 """
 
 from enum import Enum
@@ -14,6 +14,12 @@ class ErrorCode(str, Enum):
     CAMERA_UNAVAILABLE = "CameraUnavailable"  # still no frame after all retries
     IMAGE_MISSING = "ImageMissing"  # local image not found
     IMAGE_UNREADABLE = "ImageUnreadable"  # local image corrupt or in an unsupported format
+
+    # calibration
+    CALIBRATION_MISSING = "CalibrationMissing"  # calibration file not found
+    CALIBRATION_INVALID = "CalibrationInvalid"  # calibration file broken, or its points disagree
+    DETECTIONS_MISSING = "DetectionsMissing"  # detections file from Part 1 not found
+    DETECTIONS_INVALID = "DetectionsInvalid"  # detections file is not readable as Part 1 output
 
     # input and output
     NO_SOURCE = "NoSource"  # neither a webcam nor a local image was given
