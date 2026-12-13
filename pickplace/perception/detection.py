@@ -12,6 +12,8 @@ from dataclasses import dataclass
 import cv2
 import numpy as np
 
+from pickplace.errors import ErrorCode, InputError
+
 log = logging.getLogger(__name__)
 
 
@@ -47,7 +49,10 @@ class DetectorConfig:
 
     def __post_init__(self):
         if self.method not in MASK_METHODS:
-            raise ValueError(f"unknown method {self.method!r}, choose one of {MASK_METHODS}")
+            raise InputError(
+                ErrorCode.INVALID_CONFIG,
+                f"Unknown detection method {self.method!r}, choose one of {MASK_METHODS}",
+            )
 
 
 @dataclass(frozen=True)
@@ -63,7 +68,7 @@ class Detection:
 
 def detect_parts(image: np.ndarray, config: DetectorConfig = DetectorConfig()) -> list[Detection]:
     if image.ndim != 3 or image.shape[2] != 3 or image.dtype != np.uint8:
-        raise ValueError("expected an 8-bit BGR image")
+        raise InputError(ErrorCode.INVALID_IMAGE, "Expected an 8-bit BGR image, unable to detect parts")
 
     height, width = image.shape[:2]
     mask = foreground_mask(image, config)

@@ -13,6 +13,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+from pickplace.errors import ErrorCode, OutputError
 from pickplace.perception.detection import Detection
 
 # BGR colours
@@ -57,18 +58,22 @@ def annotate(image: np.ndarray, detections: list[Detection], info: str = "") -> 
 def save_results(annotated: np.ndarray, detections: list[Detection], out_dir, info: dict | None = None):
     """Write annotated.jpg and detections.json into out_dir. Returns both paths."""
     out_dir = Path(out_dir)
-    out_dir.mkdir(parents=True, exist_ok=True)
-
     image_path = out_dir / "annotated.jpg"
-    if not cv2.imwrite(str(image_path), annotated):
-        raise OSError(f"could not write {image_path}")
+    json_path = out_dir / "detections.json"
 
     data = dict(info or {})
     data["units"] = "px"
     data["angle_convention"] = ANGLE_CONVENTION
     data["parts"] = [_part_to_json(d) for d in detections]
-    json_path = out_dir / "detections.json"
-    json_path.write_text(json.dumps(data, indent=2))
+
+    try:
+        out_dir.mkdir(parents=True, exist_ok=True)
+        if not cv2.imwrite(str(image_path), annotated):
+            raise OSError(f"OpenCV could not write {image_path}")
+        json_path.write_text(json.dumps(data, indent=2))
+    except OSError as error:
+        raise OutputError(ErrorCode.RESULT_NOT_SAVED,
+                          f"Results not saved to {out_dir}, unable to write: {error}") from error
     return image_path, json_path
 
 

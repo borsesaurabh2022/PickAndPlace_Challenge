@@ -12,8 +12,9 @@ import sys
 
 import cv2
 
+from pickplace.errors import ErrorCode, PickPlaceError
 from pickplace.perception.annotate import annotate, save_results
-from pickplace.perception.camera import CameraSource, FrameAcquisitionError, ImageFileSource, WebcamSource
+from pickplace.perception.camera import CameraSource, ImageFileSource, WebcamSource
 from pickplace.perception.detection import MASK_METHODS, DetectorConfig, detect_parts
 
 log = logging.getLogger("pickplace.perception")
@@ -27,14 +28,18 @@ def main(argv=None) -> int:
     # our messages already say what went wrong.
     cv2.utils.logging.setLogLevel(cv2.utils.logging.LOG_LEVEL_SILENT)
 
+    try:
+        return _run(args)
+    except PickPlaceError as error:
+        log.error("%s", error)
+        return 1
+
+
+def _run(args) -> int:
     camera = WebcamSource(args.camera) if args.camera is not None else None
     image = ImageFileSource(args.image) if args.image else None
-    try:
-        with CameraSource(camera, image, attempts=args.attempts, retry_delay_s=args.retry_delay) as source:
-            frame = source.read()
-    except FrameAcquisitionError as error:
-        log.error("No frame to work with: %s", error)
-        return 1
+    with CameraSource(camera, image, attempts=args.attempts, retry_delay_s=args.retry_delay) as source:
+        frame = source.read()
 
     height, width = frame.image.shape[:2]
     log.info("Frame from %s (%dx%d, %s)", frame.source, width, height, "live" if frame.is_live else "not live")
@@ -71,7 +76,8 @@ def _parse_args(argv):
     parser.add_argument("-v", "--verbose", action="store_true", help="show debug messages")
     args = parser.parse_args(argv)
     if args.image is None and args.camera is None:
-        parser.error("give --image, --camera, or both")
+        parser.error(f"[{ErrorCode.NO_SOURCE.value}] : No webcam and no local image given, "
+                     "use --image, --camera, or both")
     return args
 
 

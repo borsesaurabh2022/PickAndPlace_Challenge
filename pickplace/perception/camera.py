@@ -9,6 +9,8 @@ from typing import Callable, Protocol
 import cv2
 import numpy as np
 
+from pickplace.errors import ErrorCode, InputError, PickPlaceError
+
 log = logging.getLogger(__name__)
 
 # Resolution of the camera described in the assignment. We ask the webcam for it,
@@ -16,8 +18,8 @@ log = logging.getLogger(__name__)
 CAMERA_RESOLUTION = (640, 480)
 
 
-class FrameAcquisitionError(RuntimeError):
-    pass
+class FrameAcquisitionError(PickPlaceError, RuntimeError):
+    """No frame could be read from the webcam or the local image."""
 
 
 @dataclass(frozen=True)
@@ -68,8 +70,9 @@ class WebcamSource:
         if not capture.isOpened():
             capture.release()
             raise FrameAcquisitionError(
-                f"{self.name} could not be opened "
-                "(not connected, used by another program, or no permission)"
+                ErrorCode.WEBCAM_MISSING,
+                f"Webcam {self.index} not available, unable to open it "
+                "(not connected, used by another program, or no permission)",
             )
         width, height = self.resolution
         capture.set(cv2.CAP_PROP_FRAME_WIDTH, width)
@@ -82,7 +85,10 @@ class WebcamSource:
         ok, frame = self._capture.read()
         if not ok or frame is None or frame.size == 0:
             self.close()
-            raise FrameAcquisitionError(f"{self.name} is open but returned no frame")
+            raise FrameAcquisitionError(
+                ErrorCode.WEBCAM_READ_FAILED,
+                f"Webcam {self.index} is open but returned no frame, unable to read an image",
+            )
         return frame
 
 
@@ -95,12 +101,15 @@ class ImageFileSource:
 
     def read(self) -> np.ndarray:
         if not self.path.is_file():
-            raise FrameAcquisitionError(f"{self.name} does not exist or is not a file")
+            raise FrameAcquisitionError(
+                ErrorCode.IMAGE_MISSING, f"Image file {self.path} not found, unable to load it"
+            )
         image = cv2.imread(str(self.path), cv2.IMREAD_COLOR)
         if image is None:
             raise FrameAcquisitionError(
-                f"{self.name} could not be read as an image "
-                "(corrupt, unsupported format, or no permission)"
+                ErrorCode.IMAGE_UNREADABLE,
+                f"Image file {self.path} could not be decoded, unable to use it "
+                "(corrupt, unsupported format, or no permission)",
             )
         return image
 
@@ -121,9 +130,10 @@ class CameraSource:
                  attempts: int = 3, retry_delay_s: float = 1.0,
                  sleep: Callable[[float], None] = time.sleep):
         if camera is None and image is None:
-            raise ValueError("CameraSource needs a webcam, a local image, or both")
+            raise InputError(ErrorCode.NO_SOURCE,
+                             "No webcam and no local image given, unable to get a frame")
         if attempts < 1:
-            raise ValueError("attempts must be at least 1")
+            raise InputError(ErrorCode.INVALID_CONFIG, f"attempts must be at least 1, got {attempts}")
         self.camera = camera
         self.image = image
         self.attempts = attempts
@@ -164,5 +174,6 @@ class CameraSource:
                     log.info("Retrying in %.1f s", self.retry_delay_s)
                     self._sleep(self.retry_delay_s)
         raise FrameAcquisitionError(
-            f"No frame from {self.camera.name} after {self.attempts} attempts"
+            ErrorCode.CAMERA_UNAVAILABLE,
+            f"Still no frame from {self.camera.name} after {self.attempts} attempts, unable to continue",
         ) from last_error
