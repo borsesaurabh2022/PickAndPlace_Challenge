@@ -28,8 +28,13 @@ FONT = cv2.FONT_HERSHEY_SIMPLEX
 ANGLE_CONVENTION = "long side vs. +u axis, degrees in (-90, 90], positive = clockwise on screen"
 
 
-def annotate(image: np.ndarray, detections: list[Detection], info: str = "") -> np.ndarray:
-    """Return a copy of the image with the parts drawn on it and an info bar below it."""
+def annotate(image: np.ndarray, detections: list[Detection], info: str = "",
+             expected: int | None = None) -> np.ndarray:
+    """Return a copy of the image with the parts drawn on it and an info bar below it.
+
+    With `expected` (the number of parts really on the table) the status is only OK
+    when that many parts were detected.
+    """
     out = image.copy()
     s = max(image.shape[:2]) / 640
     thick = max(1, round(2 * s))
@@ -42,17 +47,21 @@ def annotate(image: np.ndarray, detections: list[Detection], info: str = "") -> 
     for d in detections:
         taken.append(_draw_label(out, d, s, taken))
 
-    if detections:
-        status = (f"OK: {len(detections)} part(s) detected", GREEN)
-    else:
-        status = ("WARNING: no parts detected", YELLOW)
-    lines = [
-        status,
-        (info, WHITE),
-        ("green: part outline   red arrow: long axis x'   green arrow: short axis y'", WHITE),
-        ("angle: " + ANGLE_CONVENTION, WHITE),
-    ]
-    return _add_info_bar(out, [line for line in lines if line[0]], s)
+    # source, image and method in white; only the status is green (OK) or yellow (warning)
+    status, colour = detection_status(len(detections), expected)
+    pieces = [(f"{info}  |  ", WHITE)] if info else []
+    return _add_info_bar(out, pieces + [(status, colour)], s)
+
+
+def detection_status(found: int, expected: int | None = None):
+    """Status text and colour for the info bar."""
+    if expected is not None:
+        if found == expected:
+            return f"Status: OK, {found} of {expected} parts detected", GREEN
+        return f"Status: WARNING, {found} of {expected} parts detected", YELLOW
+    if found == 0:
+        return "Status: WARNING, no parts detected", YELLOW
+    return f"Status: OK, {found} part{'s' if found != 1 else ''} detected", GREEN
 
 
 def save_results(annotated: np.ndarray, detections: list[Detection], out_dir, info: dict | None = None):
@@ -126,16 +135,16 @@ def _draw_label(img, d, s, taken):
     box_w = max(w for w, _ in sizes) + 2 * pad
     box_h = line_h * len(lines) + pad
 
-    # Try right, left, below and above the part; keep the spot that covers the least
-    # of the other parts and labels.
+    # Below the part, centred. Only if that covers a part or another label, or runs off
+    # the image, try above, right and left, and keep the spot that covers the least.
     x0, y0, x1, y1 = _bounds(d.corners)
     cx, cy = d.center
     gap = round(5 * s)
     candidates = [
-        (x1 + gap, cy - box_h / 2),
-        (x0 - gap - box_w, cy - box_h / 2),
         (cx - box_w / 2, y1 + gap),
         (cx - box_w / 2, y0 - gap - box_h),
+        (x1 + gap, cy - box_h / 2),
+        (x0 - gap - box_w, cy - box_h / 2),
     ]
     img_h, img_w = img.shape[:2]
     best = None
@@ -156,32 +165,26 @@ def _draw_label(img, d, s, taken):
     return best[1]
 
 
-def _add_info_bar(img, lines, s):
+def _add_info_bar(img, pieces, s):
+    """Draw (text, colour) pieces in a bar below the image; a piece that does not fit starts a new line."""
     font_scale, text_thick = 0.4 * s, max(1, round(s))
     margin = round(8 * s)
-    wrapped = []
-    for text, colour in lines:
-        wrapped += [(part, colour) for part in _wrap(text, img.shape[1] - 2 * margin, font_scale, text_thick)]
+    lines, x = [[]], margin
+    for text, colour in pieces:
+        width = cv2.getTextSize(text, FONT, font_scale, text_thick)[0][0]
+        if lines[-1] and x + width > img.shape[1] - margin:
+            lines.append([])
+            x = margin
+        lines[-1].append((x, text, colour))
+        x += width
 
     line_h = cv2.getTextSize("Ag", FONT, font_scale, text_thick)[0][1] + round(8 * s)
-    bar = np.full((line_h * len(wrapped) + round(6 * s), img.shape[1], 3), BAR, np.uint8)
-    for i, (text, colour) in enumerate(wrapped):
-        cv2.putText(bar, text, (margin, (i + 1) * line_h), FONT, font_scale, colour,
-                    text_thick, cv2.LINE_AA)
+    bar = np.full((line_h * len(lines) + round(6 * s), img.shape[1], 3), BAR, np.uint8)
+    for i, line in enumerate(lines):
+        for x, text, colour in line:
+            cv2.putText(bar, text, (x, (i + 1) * line_h), FONT, font_scale, colour,
+                        text_thick, cv2.LINE_AA)
     return np.vstack([img, bar])
-
-
-def _wrap(text, max_width, font_scale, thickness):
-    """Split text into lines that fit max_width pixels (long words are left as they are)."""
-    lines, current = [], ""
-    for word in text.split(" "):
-        candidate = f"{current} {word}" if current else word
-        if current and cv2.getTextSize(candidate, FONT, font_scale, thickness)[0][0] > max_width:
-            lines.append(current)
-            current = word
-        else:
-            current = candidate
-    return lines + [current]
 
 
 def _bounds(corners):
