@@ -21,7 +21,14 @@ class ErrorCode(str, Enum):
     DETECTIONS_MISSING = "DetectionsMissing"  # detections file from Part 1 not found
     DETECTIONS_INVALID = "DetectionsInvalid"  # detections file is not readable as Part 1 output
 
+    # robot and cycle
+    EMERGENCY_STOP = "EmergencyStop"  # emergency stop active: motion refused or interrupted
+    POSE_UNREACHABLE = "PoseUnreachable"  # pose outside the robot's workspace
+    GRIP_FAILED = "GripFailed"  # no part in the gripper after all attempts
+    PART_TIMEOUT = "PartTimeout"  # no part arrived within the timeout
+
     # input and output
+    CONFIG_MISSING = "ConfigMissing"  # a configuration file was not found
     NO_SOURCE = "NoSource"  # neither a webcam nor a local image was given
     INVALID_CONFIG = "InvalidConfig"  # a setting is out of range or unknown
     INVALID_IMAGE = "InvalidImage"  # image is not an 8-bit colour image
