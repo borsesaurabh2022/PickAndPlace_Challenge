@@ -1,0 +1,10 @@
+# Camera-to-robot calibration from the assignment.
+# Four points on the table, each seen by the camera and touched by the robot.
+
+camera_resolution: [640, 480]   # the pixels below refer to this image size
+
+points:                         # pixel (u, v) in px  ->  robot (x, y) in mm, robot base frame
+  - {pixel: [100, 100], robot: [150, -150]}
+  - {pixel: [540, 100], robot: [150, 70]}
+  - {pixel: [540, 380], robot: [290, 70]}
+  - {pixel: [100, 380], robot: [290, -150]}
