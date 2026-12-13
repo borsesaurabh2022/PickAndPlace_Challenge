@@ -8,6 +8,7 @@ from pathlib import Path
 from pickplace.calibration.transform import Calibration
 from pickplace.errors import ErrorCode, InputError, OutputError
 from pickplace.perception.detection import Detection
+from pickplace.pose import Pose
 
 log = logging.getLogger(__name__)
 
@@ -15,16 +16,6 @@ PICK_HEIGHT_MM = 20.0
 APPROACH_OFFSET_MM = 50.0  # the approach pose is this far above the pick pose
 FRAME_NOTE = ("robot base frame, x/y/z in mm, yaw in degrees counter-clockwise about +z "
               "seen from above, tool pointing straight down")
-
-
-@dataclass(frozen=True)
-class Pose:
-    """Gripper pose: the tool points straight down, yaw turns it about the robot z-axis."""
-
-    x: float  # mm
-    y: float  # mm
-    z: float  # mm
-    yaw: float  # deg, counter-clockwise about +z seen from above, in (-90, 90]
 
 
 @dataclass(frozen=True)
