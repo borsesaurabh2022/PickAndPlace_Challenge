@@ -76,8 +76,7 @@ def _parse_args(argv):
     parser.add_argument("-v", "--verbose", action="store_true", help="show debug messages")
     args = parser.parse_args(argv)
     if args.image is None and args.camera is None:
-        parser.error(f"[{ErrorCode.NO_SOURCE.value}] : No webcam and no local image given, "
-                     "use --image, --camera, or both")
+        parser.error(f"[{ErrorCode.NO_SOURCE.value}] : No image source: use --image, --camera or both")
     return args
 
 

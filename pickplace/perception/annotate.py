@@ -69,11 +69,11 @@ def save_results(annotated: np.ndarray, detections: list[Detection], out_dir, in
     try:
         out_dir.mkdir(parents=True, exist_ok=True)
         if not cv2.imwrite(str(image_path), annotated):
-            raise OSError(f"OpenCV could not write {image_path}")
+            raise OSError(f"{image_path.name} could not be encoded")
         json_path.write_text(json.dumps(data, indent=2))
     except OSError as error:
         raise OutputError(ErrorCode.RESULT_NOT_SAVED,
-                          f"Results not saved to {out_dir}, unable to write: {error}") from error
+                          f"Cannot write results to {out_dir}: {error.strerror or error}") from error
     return image_path, json_path
 
 

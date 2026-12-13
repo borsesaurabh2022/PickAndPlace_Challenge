@@ -71,8 +71,7 @@ class WebcamSource:
             capture.release()
             raise FrameAcquisitionError(
                 ErrorCode.WEBCAM_MISSING,
-                f"Webcam {self.index} not available, unable to open it "
-                "(not connected, used by another program, or no permission)",
+                f"Webcam {self.index} not available (disconnected, in use or no permission)",
             )
         width, height = self.resolution
         capture.set(cv2.CAP_PROP_FRAME_WIDTH, width)
@@ -87,7 +86,7 @@ class WebcamSource:
             self.close()
             raise FrameAcquisitionError(
                 ErrorCode.WEBCAM_READ_FAILED,
-                f"Webcam {self.index} is open but returned no frame, unable to read an image",
+                f"Webcam {self.index} returned no frame",
             )
         return frame
 
@@ -102,14 +101,13 @@ class ImageFileSource:
     def read(self) -> np.ndarray:
         if not self.path.is_file():
             raise FrameAcquisitionError(
-                ErrorCode.IMAGE_MISSING, f"Image file {self.path} not found, unable to load it"
+                ErrorCode.IMAGE_MISSING, f"Image not found: {self.path}"
             )
         image = cv2.imread(str(self.path), cv2.IMREAD_COLOR)
         if image is None:
             raise FrameAcquisitionError(
                 ErrorCode.IMAGE_UNREADABLE,
-                f"Image file {self.path} could not be decoded, unable to use it "
-                "(corrupt, unsupported format, or no permission)",
+                f"Image cannot be read: {self.path} (corrupt or unsupported format)",
             )
         return image
 
@@ -130,10 +128,9 @@ class CameraSource:
                  attempts: int = 3, retry_delay_s: float = 1.0,
                  sleep: Callable[[float], None] = time.sleep):
         if camera is None and image is None:
-            raise InputError(ErrorCode.NO_SOURCE,
-                             "No webcam and no local image given, unable to get a frame")
+            raise InputError(ErrorCode.NO_SOURCE, "No image source: give a webcam, an image file or both")
         if attempts < 1:
-            raise InputError(ErrorCode.INVALID_CONFIG, f"attempts must be at least 1, got {attempts}")
+            raise InputError(ErrorCode.INVALID_CONFIG, f"Attempts must be at least 1 (got {attempts})")
         self.camera = camera
         self.image = image
         self.attempts = attempts
@@ -175,5 +172,6 @@ class CameraSource:
                     self._sleep(self.retry_delay_s)
         raise FrameAcquisitionError(
             ErrorCode.CAMERA_UNAVAILABLE,
-            f"Still no frame from {self.camera.name} after {self.attempts} attempts, unable to continue",
+            f"No frame from {self.camera.name} after {self.attempts} "
+            f"attempt{'s' if self.attempts != 1 else ''}",
         ) from last_error

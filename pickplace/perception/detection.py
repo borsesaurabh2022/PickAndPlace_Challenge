@@ -51,7 +51,7 @@ class DetectorConfig:
         if self.method not in MASK_METHODS:
             raise InputError(
                 ErrorCode.INVALID_CONFIG,
-                f"Unknown detection method {self.method!r}, choose one of {MASK_METHODS}",
+                f"Unknown detection method {self.method!r} (use: {', '.join(MASK_METHODS)})",
             )
 
 
@@ -68,7 +68,7 @@ class Detection:
 
 def detect_parts(image: np.ndarray, config: DetectorConfig = DetectorConfig()) -> list[Detection]:
     if image.ndim != 3 or image.shape[2] != 3 or image.dtype != np.uint8:
-        raise InputError(ErrorCode.INVALID_IMAGE, "Expected an 8-bit BGR image, unable to detect parts")
+        raise InputError(ErrorCode.INVALID_IMAGE, "Image must be 8-bit BGR")
 
     height, width = image.shape[:2]
     mask = foreground_mask(image, config)
