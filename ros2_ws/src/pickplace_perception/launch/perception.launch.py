@@ -46,7 +46,7 @@ def launch_nodes_withconfig(context, *args, **kwargs):
         name="perception_node",
         namespace=namespace,
         output="screen",
-        parameters=[config],
+        parameters=[config, {"method": LaunchConfiguration("method")}],
     )
 
     viewer_node = Node(
@@ -71,20 +71,27 @@ def generate_launch_description():
     declare_source_cmd = DeclareLaunchArgument(
         "source",
         default_value="webcam",
-        choices=["webcam", "image", "auto"],
-        description="Camera source: webcam, image, or auto (webcam first, the image if the webcam keeps failing)",
+        choices=["webcam", "image"],
+        description="Camera source: webcam (a continuous stream) or image (a saved image, published once)",
     )
 
     declare_image_cmd = DeclareLaunchArgument(
         "image",
         default_value="six_objects",
-        description="Image for source image or auto: a sample (six_objects, four_objects) or the path to an own image",
+        description="Image for source image: a sample (six_objects, four_objects) or the path to an own image",
+    )
+
+    declare_method_cmd = DeclareLaunchArgument(
+        "method",
+        default_value="threshold",
+        choices=["threshold", "edges"],
+        description="Detection method, until a detect_parts request asks for the other one",
     )
 
     declare_config_cmd = DeclareLaunchArgument(
         "config",
         default_value=os.path.join(package_dir, "config", "perception.yaml"),
-        description="Parameter file of both nodes, including the calibration",
+        description="Parameter file of both nodes",
     )
 
     declare_launch_viewer_cmd = DeclareLaunchArgument(
@@ -100,6 +107,7 @@ def generate_launch_description():
     ld.add_action(declare_namespace_cmd)
     ld.add_action(declare_source_cmd)
     ld.add_action(declare_image_cmd)
+    ld.add_action(declare_method_cmd)
     ld.add_action(declare_config_cmd)
     ld.add_action(declare_launch_viewer_cmd)
 

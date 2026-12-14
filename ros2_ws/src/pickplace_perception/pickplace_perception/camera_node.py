@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # Licensed under MIT. See LICENSE file. Copyright Saurabh Borse.
-"""Publish frames on image_raw from a webcam, a saved image, or the webcam with the image as fallback.
+"""Publish frames on image_raw: a continuous stream from the webcam, or a saved image once.
 
 A failing source is retried, and the node exits only when exit_on_failure is set.
 """
@@ -15,7 +15,6 @@ import rclpy
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy
-from rclpy.qos import qos_profile_sensor_data
 from rclpy.qos import QoSProfile
 from sensor_msgs.msg import Image
 from std_msgs.msg import String
@@ -23,7 +22,7 @@ from std_msgs.msg import String
 from pickplace_msgs.msg import ErrorCodes
 from pickplace_perception.errors import PerceptionError
 
-SOURCES = ("webcam", "image", "auto")
+SOURCES = ("webcam", "image")
 REQUESTED_RESOLUTION = (640, 480)  # the calibrated camera of the brief, drivers may ignore it
 
 
@@ -110,24 +109,25 @@ class CameraNode(Node):
 
         if self.source not in SOURCES:
             raise ValueError(f"Invalid source '{self.source}', use one of: {', '.join(SOURCES)}")
-        if self.source != "webcam" and not image_path:
-            raise ValueError(f"Source '{self.source}' needs image_path")
+        if self.source == "image" and not image_path:
+            raise ValueError("Source 'image' needs image_path")
         if publish_rate <= 0 or self.attempts < 1:
             raise ValueError("publish_rate must be positive and attempts at least 1")
 
-        webcam = WebcamReader(camera_index, warmup_frames)
-        image = ImageReader(image_path) if image_path else None
-        self.reader = image if self.source == "image" else webcam
-        self.fallback = image if self.source == "auto" else None
+        if self.source == "webcam":
+            self.reader = WebcamReader(camera_index, warmup_frames)
+        else:
+            self.reader = ImageReader(image_path)
         self.failures = 0
         self.next_attempt = 0.0  # time.monotonic() before which a failed source is left alone
-        self.announced = None  # source last published on image_source
+        self.announced = False  # source published on image_source yet
 
         self.bridge = CvBridge()
+        # latched, so a node that starts later still gets the last frame, and the single image is not lost
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.image_pub = self.create_publisher(Image, "image_raw", qos_profile_sensor_data)
+        self.image_pub = self.create_publisher(Image, "image_raw", latched)
         self.source_pub = self.create_publisher(String, "image_source", latched)
-        self.create_timer(1.0 / publish_rate, self.capture_cb)
+        self.timer = self.create_timer(1.0 / publish_rate, self.capture_cb)
         self.get_logger().info(f"Camera node started with {self.reader.name}")
 
     def capture_cb(self):
@@ -142,15 +142,17 @@ class CameraNode(Node):
         if self.failures:
             self.get_logger().info(f"Frames from {self.reader.name} again")
             self.failures = 0
-        if self.announced != self.reader.name:
-            self.source_pub.publish(String(data=self.reader.name))
-            self.announced = self.reader.name
+        if not self.announced:
+            self.source_pub.publish(String(data=self.reader.name))  # latched, once is enough
+            self.announced = True
             self.get_logger().info(f"Publishing {self.reader.name} on {self.image_pub.topic_name}")
 
         msg = self.bridge.cv2_to_imgmsg(frame, encoding="bgr8")
         msg.header.stamp = self.get_clock().now().to_msg()
         msg.header.frame_id = self.frame_id
         self.image_pub.publish(msg)
+        if self.source == "image":
+            self.timer.cancel()  # one image, one frame: perception annotates it once
 
     def handle_failure(self, error):
         self.failures += 1
@@ -158,15 +160,6 @@ class CameraNode(Node):
             self.get_logger().error(f"Attempt {self.failures}/{self.attempts} failed: {error}")
         if self.failures < self.attempts:
             self.next_attempt = time.monotonic() + self.retry_delay
-            return
-
-        if self.fallback is not None:
-            self.get_logger().warning(
-                f"No frames from {self.reader.name}, falling back to {self.fallback.name} (not a live image)"
-            )
-            self.reader.close()
-            self.reader, self.fallback = self.fallback, None
-            self.failures = 0
             return
 
         unavailable = PerceptionError(

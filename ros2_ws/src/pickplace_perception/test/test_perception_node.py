@@ -1,5 +1,5 @@
 # Licensed under MIT. See LICENSE file. Copyright Saurabh Borse.
-"""perception_node through its ROS interfaces: an image in, the detect_parts service, the annotated image out."""
+"""perception_node through its ROS interfaces: frames in, annotated images out, the detect_parts service."""
 
 import os
 from pathlib import Path
@@ -9,7 +9,6 @@ from cv_bridge import CvBridge
 import pytest
 import rclpy
 from rclpy.executors import SingleThreadedExecutor
-from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy
 from rclpy.qos import qos_profile_sensor_data
 from rclpy.qos import QoSProfile
@@ -17,21 +16,17 @@ from sensor_msgs.msg import Image
 
 from pickplace_msgs.msg import ErrorCodes
 from pickplace_msgs.srv import DetectParts
-from pickplace_perception.errors import PerceptionError
 from pickplace_perception.perception_node import PerceptionNode
 
 DATA = Path(__file__).parent / "data"
 NAMESPACE = f"/test_perception_{os.getpid()}"  # away from nodes that may run on the same machine
-BRIEF_CALIBRATION = [
-    Parameter("calibration.pixel_points", value=[100.0, 100.0, 540.0, 100.0, 540.0, 380.0, 100.0, 380.0]),
-    Parameter("calibration.robot_points_mm", value=[150.0, -150.0, 150.0, 70.0, 290.0, 70.0, 290.0, -150.0]),
-]
+LATCHED = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
 
 
 @pytest.fixture
 def nodes():
     rclpy.init()
-    perception = PerceptionNode(namespace=NAMESPACE, parameter_overrides=BRIEF_CALIBRATION)
+    perception = PerceptionNode(namespace=NAMESPACE)
     tester = rclpy.create_node("tester", namespace=NAMESPACE)
     executor = SingleThreadedExecutor()
     executor.add_node(perception)
@@ -43,22 +38,26 @@ def nodes():
     rclpy.shutdown()
 
 
-def send_image(nodes, name):
-    """Publish the image until perception_node has it (discovery takes a moment) and return what it got."""
-    perception, tester, executor = nodes
-    publisher = tester.create_publisher(Image, "image_raw", qos_profile_sensor_data)
-    msg = CvBridge().cv2_to_imgmsg(cv2.imread(str(DATA / name)), encoding="bgr8")
-    msg.header.frame_id = "camera_optical_frame"
-    for _ in range(50):
-        msg.header.stamp = tester.get_clock().now().to_msg()
-        publisher.publish(msg)
+def spin_until(executor, done, timeout_s=5.0):
+    for _ in range(int(timeout_s / 0.1)):
+        if done():
+            return True
         executor.spin_once(timeout_sec=0.1)
-        if perception.latest_image is not None:
-            return perception.latest_image
-    pytest.fail("perception_node received no image")
+    return done()
 
 
-def detect(nodes, method=""):
+def publish_frame(nodes, publisher, image):
+    """Publish one frame like camera_node does and wait until perception_node has processed it."""
+    perception, tester, executor = nodes
+    msg = CvBridge().cv2_to_imgmsg(image, encoding="bgr8")
+    msg.header.frame_id = "camera_optical_frame"
+    msg.header.stamp = tester.get_clock().now().to_msg()
+    publisher.publish(msg)
+    assert spin_until(executor, lambda: perception.header == msg.header), "perception_node got no frame"
+    return msg
+
+
+def detect(nodes, method):
     _, tester, executor = nodes
     client = tester.create_client(DetectParts, "detect_parts")
     assert client.wait_for_service(timeout_sec=5.0)
@@ -69,64 +68,68 @@ def detect(nodes, method=""):
 
 
 def test_no_image_yet(nodes):
-    response = detect(nodes)
+    response = detect(nodes, "threshold")
 
     assert response.error_code == ErrorCodes.NO_IMAGE
     assert len(response.parts) == 0
 
 
-def test_parts_become_tool_down_pick_poses(nodes):
-    _, tester, executor = nodes
+def test_parts_of_the_latest_frame_in_pixels(nodes):
+    _, tester, _ = nodes
+    publisher = tester.create_publisher(Image, "image_raw", LATCHED)
+    frame = publish_frame(nodes, publisher, cv2.imread(str(DATA / "six_objects.jpg")))
+
+    # the two white parts on white paper are only found by their edges, see test_detection.py
+    for method, expected in (("threshold", 4), ("edges", 6)):
+        response = detect(nodes, method)
+
+        assert response.error_code == ErrorCodes.NONE, response.message
+        assert len(response.parts) == expected
+        assert response.header == frame.header
+        assert (response.image_width, response.image_height) == (2016, 1512)
+        for part in response.parts:
+            assert 0 < part.u < 2016 and 0 < part.v < 1512
+            assert -90 < part.angle_deg <= 90
+
+
+def test_one_annotated_image_per_frame(nodes):
+    perception, tester, executor = nodes
     annotated = []
-    latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-    tester.create_subscription(Image, "annotated_image", annotated.append, latched)
-    image = send_image(nodes, "four_objects.jpg")  # 640 x 480, the calibrated resolution
+    tester.create_subscription(Image, "annotated_image", annotated.append, LATCHED)
+    publisher = tester.create_publisher(Image, "image_raw", LATCHED)
+    image = cv2.imread(str(DATA / "four_objects.jpg"))
+    # connected before the first frame, so the resend for new viewers has nothing to send yet
+    assert spin_until(executor, lambda: perception.annotated_pub.get_subscription_count() == 1)
+    spin_until(executor, lambda: False, timeout_s=0.3)
 
-    response = detect(nodes, "threshold")
+    # a saved image is one frame, a webcam a stream of them
+    stamps = []
+    for _ in range(3):
+        stamps.append(publish_frame(nodes, publisher, image).header.stamp)
+        spin_until(executor, lambda: len(annotated) == len(stamps))
 
-    assert response.error_code == ErrorCodes.NONE, response.message
-    assert len(response.parts) == 4
-    assert response.header.frame_id == "base_link"
-    assert response.header.stamp == image.header.stamp
-    for part in response.parts:
-        # the brief's calibration points give x = 0.5 v + 100 mm and y = 0.5 u - 200 mm
-        assert part.pick.position.x == pytest.approx((0.5 * part.v + 100.0) / 1000.0, abs=1e-6)
-        assert part.pick.position.y == pytest.approx((0.5 * part.u - 200.0) / 1000.0, abs=1e-6)
-        assert part.pick.position.z == pytest.approx(0.020)
-        assert (part.approach.position.x, part.approach.position.y) == (part.pick.position.x, part.pick.position.y)
-        assert part.approach.position.z == pytest.approx(0.070)
-        # tool pointing down: a half turn about a horizontal axis, so the z and w terms are zero
-        q = part.pick.orientation
-        assert (q.z, q.w) == pytest.approx((0.0, 0.0), abs=1e-9)
-        assert q.x**2 + q.y**2 == pytest.approx(1.0)
-
-    for _ in range(50):
-        if annotated:
-            break
-        executor.spin_once(timeout_sec=0.1)
-    assert annotated, "no annotated image published"
-    assert annotated[0].width == image.width
-    assert annotated[0].height > image.height  # the info bar is added below the image
+    assert [msg.header.stamp for msg in annotated] == stamps
+    assert annotated[0].width == image.shape[1]
+    assert annotated[0].height > image.shape[0]  # the info bar is added below the image
 
 
-def test_unknown_method_is_rejected(nodes):
-    send_image(nodes, "four_objects.jpg")
+def test_viewer_started_later_gets_the_annotated_image(nodes):
+    _, tester, executor = nodes
+    publisher = tester.create_publisher(Image, "image_raw", LATCHED)
+    frame = publish_frame(nodes, publisher, cv2.imread(str(DATA / "six_objects.jpg")))  # 2016 x 1512
 
-    response = detect(nodes, "sobel")
+    # subscribed like rqt_image_view (best effort, volatile) after the single image was annotated
+    annotated = []
+    tester.create_subscription(Image, "annotated_image", annotated.append, qos_profile_sensor_data)
+
+    assert spin_until(executor, lambda: annotated), "the viewer got no annotated image"
+    assert annotated[-1].header == frame.header
+    assert annotated[-1].width == 1024  # scaled down, best-effort viewers in other processes lose larger images
+
+
+@pytest.mark.parametrize("method", ["sobel", ""])
+def test_unknown_method_is_rejected(nodes, method):
+    response = detect(nodes, method)
 
     assert response.error_code == ErrorCodes.INVALID_METHOD
     assert len(response.parts) == 0
-
-
-def test_broken_calibration_stops_node():
-    swapped = [150.0, -150.0, 150.0, 70.0, 290.0, -150.0, 290.0, 70.0]  # last two robot points swapped
-    rclpy.init()
-    try:
-        with pytest.raises(PerceptionError) as error:
-            PerceptionNode(
-                namespace=NAMESPACE,
-                parameter_overrides=[BRIEF_CALIBRATION[0], Parameter("calibration.robot_points_mm", value=swapped)],
-            )
-        assert error.value.code == ErrorCodes.CALIBRATION_INVALID
-    finally:
-        rclpy.shutdown()

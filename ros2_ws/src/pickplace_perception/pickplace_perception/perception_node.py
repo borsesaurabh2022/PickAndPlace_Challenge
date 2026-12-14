@@ -1,25 +1,24 @@
 #!/usr/bin/env python3
 # Licensed under MIT. See LICENSE file. Copyright Saurabh Borse.
-"""Detect the parts in the latest camera frame on request and return their 6D pick poses in the robot base frame.
+"""Detect and annotate the parts in every frame on image_raw, and return the latest parts on detect_parts.
 
-Each request also publishes the annotated image, latched, on annotated_image.
+A webcam gives a continuous stream on annotated_image, a saved image one annotated image per method requested.
 """
 
 from dataclasses import fields
 from dataclasses import replace
 import sys
 
+import cv2
 from cv_bridge import CvBridge
 from cv_bridge import CvBridgeError
-from geometry_msgs.msg import Pose
 import rclpy
+from rclpy.event_handler import PublisherEventCallbacks
 from rclpy.executors import ExternalShutdownException
 from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy
-from rclpy.qos import qos_profile_sensor_data
 from rclpy.qos import QoSProfile
-from rclpy.time import Time
 from sensor_msgs.msg import Image
 from std_msgs.msg import String
 
@@ -28,8 +27,6 @@ from pickplace_msgs.msg import ErrorCodes
 from pickplace_msgs.srv import DetectParts
 from pickplace_perception.annotation import annotate
 from pickplace_perception.annotation import info_text
-from pickplace_perception.calibration import Calibration
-from pickplace_perception.calibration import pick_target
 from pickplace_perception.detection import detect_parts
 from pickplace_perception.detection import DetectorConfig
 from pickplace_perception.errors import PerceptionError
@@ -41,14 +38,7 @@ class PerceptionNode(Node):
         super().__init__("perception_node", **kwargs)
 
         method = self.declare_parameter("method", "threshold").value
-        self.max_image_age = self.declare_parameter("max_image_age", 2.0).value
-        self.base_frame = self.declare_parameter("base_frame", "base_link").value
-        self.pick_height_mm = self.declare_parameter("pick_height_mm", 20.0).value
-        self.approach_offset_mm = self.declare_parameter("approach_offset_mm", 50.0).value
-        resolution = self.declare_parameter("calibration.resolution", [640, 480]).value
-        # no defaults: the calibration belongs to the cell and comes from its config
-        pixel_points = self.declare_parameter("calibration.pixel_points", Parameter.Type.DOUBLE_ARRAY).value
-        robot_points = self.declare_parameter("calibration.robot_points_mm", Parameter.Type.DOUBLE_ARRAY).value
+        self.annotated_max_width = self.declare_parameter("annotated_max_width", 1024).value
         # every detector setting can be tuned as detection.<name>
         defaults = DetectorConfig()
         tuning = {
@@ -56,109 +46,115 @@ class PerceptionNode(Node):
             for field in fields(DetectorConfig)
             if field.name != "method"
         }
-
-        # checked once at start-up, a wrong method or calibration stops the node here
-        self.detector_config = DetectorConfig(method=method, **tuning)
-        self.calibration = Calibration(pixel_points or [], robot_points or [], resolution)
-        self.get_logger().info(f"Calibration fitted, largest residual {self.calibration.residual_mm:.2f} mm")
+        self.config = DetectorConfig(method=method, **tuning)  # a wrong method stops the node here
 
         self.bridge = CvBridge()
-        self.latest_image = None
         self.image_source = ""
+        self.header = None  # of the latest frame
+        self.image = None
+        self.detections = []
+        self.error = None  # set when the latest frame could not be used
+
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
-        self.create_subscription(Image, "image_raw", self.image_cb, qos_profile_sensor_data)
+        self.create_subscription(Image, "image_raw", self.image_cb, latched)
         self.create_subscription(String, "image_source", self.image_source_cb, latched)
-        self.annotated_pub = self.create_publisher(Image, "annotated_image", latched)
+        # viewers like rqt_image_view subscribe volatile and would miss a single latched image, so each new
+        # subscriber gets the latest annotated image sent again
+        self.annotated_pub = self.create_publisher(
+            Image, "annotated_image", latched, event_callbacks=PublisherEventCallbacks(matched=self.viewer_matched_cb)
+        )
         self.create_service(DetectParts, "detect_parts", self.detect_parts_cb)
+        self.get_logger().info(f"Detecting parts with method {method}")
 
     def image_cb(self, msg):
-        self.latest_image = msg  # converted only when a request needs it
+        try:
+            image = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
+        except CvBridgeError as error:
+            self.error = PerceptionError(
+                ErrorCodes.INVALID_IMAGE, f"Cannot convert {msg.encoding} image to BGR: {error}"
+            )
+            self.get_logger().error(str(self.error), throttle_duration_sec=5.0)
+            return
+
+        detections = detect_parts(image, self.config)
+        if self.image is None or len(detections) != len(self.detections):
+            self.get_logger().info(f"{len(detections)} parts detected")  # on changes only, not for every frame
+        self.error = None
+        self.header = msg.header
+        self.image = image
+        self.detections = detections
+        self.publish_annotated()
+
+    def viewer_matched_cb(self, info):
+        if info.current_count_change > 0 and self.image is not None:
+            self.publish_annotated()
 
     def image_source_cb(self, msg):
         self.image_source = msg.data
+        if self.image is not None:
+            self.publish_annotated()  # the frame came first: redraw the info bar with the source
 
     def detect_parts_cb(self, request, response):
-        method = request.method or self.detector_config.method
-        response.header.frame_id = self.base_frame
         try:
-            config = replace(self.detector_config, method=method)
-            image_msg, image = self.latest_frame()
-            response.header.stamp = image_msg.header.stamp
-            detections = detect_parts(image, config)
-            self.publish_annotated(image_msg, image, detections, method)
-            if not detections:
-                raise PerceptionError(ErrorCodes.NO_PARTS_FOUND, f"No parts detected (method {method})")
-            height, width = image.shape[:2]
-            targets = [
-                pick_target(self.calibration, d, (width, height), self.pick_height_mm, self.approach_offset_mm)
-                for d in detections
-            ]
+            if request.method != self.config.method:
+                self.switch_method(request.method)
+            if self.error is not None:
+                raise self.error
+            if self.image is None:
+                raise PerceptionError(ErrorCodes.NO_IMAGE, "No image received on image_raw yet")
         except PerceptionError as error:
-            self.get_logger().error(str(error))
+            self.get_logger().error(f"detect_parts: {error}")
             response.error_code = error.code
             response.message = error.message
             return response
 
-        response.parts = [part_msg(d, t) for d, t in zip(detections, targets)]
-        response.error_code = ErrorCodes.NONE
-        response.message = f"{len(detections)} part{'s' if len(detections) != 1 else ''} detected"
-        outside = [str(d.part_id) for d, t in zip(detections, targets) if not t.in_calibrated_area]
-        if outside:
-            # still a valid result: the robot can reach it, only the pose is extrapolated
-            warning = PerceptionError(
-                ErrorCodes.OUTSIDE_CALIBRATED_AREA, f"Part {', '.join(outside)} outside the calibrated area"
-            )
-            self.get_logger().warning(str(warning))
-            response.message += f", {warning.message.lower()}"
-        self.get_logger().info(f"detect_parts ({method}): {response.message}")
+        response.header = self.header
+        response.image_height, response.image_width = self.image.shape[:2]
+        response.parts = [part_msg(d) for d in self.detections]
+        count = len(self.detections)
+        if count:
+            response.error_code = ErrorCodes.NONE
+            response.message = f"{count} part{'s' if count != 1 else ''} detected"
+            self.get_logger().info(f"detect_parts ({self.config.method}): {response.message}")
+        else:
+            response.error_code = ErrorCodes.NO_PARTS_FOUND
+            response.message = f"No parts detected (method {self.config.method})"
+            self.get_logger().warning(f"detect_parts: {PerceptionError(response.error_code, response.message)}")
         return response
 
-    def latest_frame(self):
-        msg = self.latest_image
-        if msg is None:
-            raise PerceptionError(ErrorCodes.NO_IMAGE, "No image received on image_raw yet")
-        age = (self.get_clock().now() - Time.from_msg(msg.header.stamp)).nanoseconds / 1e9
-        if age > self.max_image_age:
-            raise PerceptionError(ErrorCodes.NO_IMAGE, f"Latest image is {age:.1f} s old (camera stopped?)")
-        try:
-            image = self.bridge.imgmsg_to_cv2(msg, desired_encoding="bgr8")
-        except CvBridgeError as error:
-            raise PerceptionError(ErrorCodes.INVALID_IMAGE, f"Cannot convert {msg.encoding} image to BGR: {error}")
-        return msg, image
+    def switch_method(self, method):
+        self.config = replace(self.config, method=method)  # INVALID_METHOD for anything but threshold or edges
+        self.set_parameters([Parameter("method", value=method)])
+        self.get_logger().info(f"Method switched to {method}")
+        if self.image is not None:
+            self.detections = detect_parts(self.image, self.config)  # the latest frame again, with the new method
+            self.publish_annotated()
 
-    def publish_annotated(self, image_msg, image, detections, method):
-        annotated = annotate(image, detections, info_text(self.image_source, method))
+    def publish_annotated(self):
+        annotated = annotate(self.image, self.detections, info_text(self.image_source, self.config.method))
+        width = annotated.shape[1]
+        if width > self.annotated_max_width:  # large images get lost on the way to best-effort viewers
+            scale = self.annotated_max_width / width
+            annotated = cv2.resize(annotated, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         msg = self.bridge.cv2_to_imgmsg(annotated, encoding="bgr8")
-        msg.header = image_msg.header
+        msg.header = self.header
         self.annotated_pub.publish(msg)
 
 
-def part_msg(detection, target):
+def part_msg(detection):
     part = DetectedPart()
     part.part_id = detection.part_id
     part.u = detection.u
     part.v = detection.v
     part.angle_deg = detection.angle_deg
-    part.pick = make_pose(target.x, target.y, target.pick_z, target.orientation)
-    part.approach = make_pose(target.x, target.y, target.approach_z, target.orientation)
-    part.in_calibrated_area = target.in_calibrated_area
     return part
-
-
-def make_pose(x, y, z, orientation):
-    pose = Pose()
-    pose.position.x = x
-    pose.position.y = y
-    pose.position.z = z
-    pose.orientation.x, pose.orientation.y, pose.orientation.z, pose.orientation.w = orientation
-    return pose
 
 
 def main():
     rclpy.init()
     try:
         perception_node = PerceptionNode()
-    except PerceptionError as error:  # wrong method or calibration in the parameters
+    except PerceptionError as error:  # wrong method in the parameters
         rclpy.logging.get_logger("perception_node").fatal(f"{error}, shutting down")
         rclpy.try_shutdown()
         return 1
