@@ -13,6 +13,13 @@ find_package(rclpy REQUIRED)
 # the library: detection, calibration, errors
 ament_python_install_package(${PROJECT_NAME})
 
+install(
+  PROGRAMS
+    ${PROJECT_NAME}/camera_node.py
+    ${PROJECT_NAME}/perception_node.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+
 # the test images double as sample images for the camera node
 install(
   DIRECTORY test/data/
@@ -36,6 +43,9 @@ if(BUILD_TESTING)
     APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
   )
   ament_add_pytest_test(test_calibration test/test_calibration.py
+    APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
+  )
+  ament_add_pytest_test(test_perception_node test/test_perception_node.py
     APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
   )
 endif()
