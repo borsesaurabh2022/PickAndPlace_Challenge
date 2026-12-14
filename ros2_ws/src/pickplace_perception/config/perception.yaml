@@ -1,0 +1,34 @@
+### perception config file ###
+# source and image_path of the camera are launch arguments, see perception.launch.py
+
+/**/camera_node:
+  ros__parameters:
+    camera_index: 0
+    attempts: 3                 # quick attempts before the source counts as unavailable
+    retry_delay: 1.0            # s, between the quick attempts
+    reconnect_delay: 5.0        # s, between later attempts
+    exit_on_failure: false      # true: exit instead of retrying, e.g. to let the launch file restart the node
+    warmup_frames: 5            # dropped after opening the webcam while auto-exposure settles
+    publish_rate: 5.0           # Hz
+    frame_id: camera_optical_frame
+
+/**/perception_node:
+  ros__parameters:
+    method: threshold           # threshold or edges, used when a request leaves it empty
+    max_image_age: 2.0          # s, an older frame counts as NO_IMAGE
+    base_frame: base_link
+    pick_height_mm: 20.0
+    approach_offset_mm: 50.0    # approach pose straight above the pick pose
+
+    # the 4 points of the brief: pixel (u, v) of the 640 x 480 camera -> robot (x, y) in mm, as flat lists
+    calibration:
+      resolution: [640, 480]
+      pixel_points: [100.0, 100.0, 540.0, 100.0, 540.0, 380.0, 100.0, 380.0]
+      robot_points_mm: [150.0, -150.0, 150.0, 70.0, 290.0, 70.0, 290.0, -150.0]
+
+    detection:
+      saturation_margin: 30     # threshold: how much more colourful than the paper a part must be
+      darkness_margin: 80       # threshold: how much darker than the paper a part must be
+      canny_low: 20             # edges: Canny hysteresis limits
+      canny_high: 60
+      min_area_fraction: 0.005  # smaller blobs are noise or printed details

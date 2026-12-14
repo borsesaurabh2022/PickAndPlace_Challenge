@@ -10,9 +10,13 @@ find_package(ament_cmake REQUIRED)
 find_package(ament_cmake_python REQUIRED)
 find_package(rclpy REQUIRED)
 
-# the library: detection, calibration, errors
+# the library: detection, calibration, annotation, errors
 ament_python_install_package(${PROJECT_NAME})
 
+install(
+  DIRECTORY launch config
+  DESTINATION share/${PROJECT_NAME}
+)
 install(
   PROGRAMS
     ${PROJECT_NAME}/camera_node.py
