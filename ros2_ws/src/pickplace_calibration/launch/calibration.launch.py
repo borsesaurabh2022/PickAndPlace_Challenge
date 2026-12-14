@@ -21,6 +21,7 @@ def launch_nodes_withconfig(context, *args, **kwargs):
         name="calibration_node",
         namespace=namespace,
         output="screen",
+        emulate_tty=True,  # coloured log: warnings yellow, errors red
         parameters=[config],
     )
 

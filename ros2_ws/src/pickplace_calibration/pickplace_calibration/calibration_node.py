@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 # Licensed under MIT. See LICENSE file. Copyright Saurabh Borse.
 """Turn pixels into 6D pick poses in the robot base frame, using the calibration points of the cell.
 
