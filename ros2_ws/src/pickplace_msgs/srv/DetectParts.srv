@@ -1,0 +1,7 @@
+#request definition
+string method            # "threshold" or "edges"
+---
+#response definition
+pickplace_msgs/DetectedPart[] parts
+uint16 error_code        # one of pickplace_msgs/ErrorCodes
+string message

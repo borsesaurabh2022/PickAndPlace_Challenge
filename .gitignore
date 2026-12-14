@@ -22,3 +22,8 @@ dist/
 # --- OS files ---
 .DS_Store
 Thumbs.db
+
+# --- ROS 2 workspace build output ---
+ros2_ws/build/
+ros2_ws/install/
+ros2_ws/log/
