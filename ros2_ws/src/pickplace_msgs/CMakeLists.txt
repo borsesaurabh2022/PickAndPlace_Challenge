@@ -15,17 +15,24 @@ set(msg_files
   "msg/ErrorCodes.msg"
   "msg/DetectedPart.msg"
   "msg/PickTarget.msg"
+  "msg/RobotState.msg"
 )
 
 set(srv_files
   "srv/DetectParts.srv"
   "srv/GetPickTargets.srv"
+  "srv/Gripper.srv"
   "srv/PixelToRobot.srv"
+)
+
+set(action_files
+  "action/MoveTo.action"
 )
 
 rosidl_generate_interfaces(${PROJECT_NAME}
   ${msg_files}
   ${srv_files}
+  ${action_files}
   DEPENDENCIES geometry_msgs std_msgs
 )
 

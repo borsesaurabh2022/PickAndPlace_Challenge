@@ -1,5 +1,5 @@
 # Error codes shared by all pick-and-place interfaces.
-# Ranges: camera 1xx, perception 2xx, calibration 3xx. Further ranges are added with the robot and the cycle.
+# Ranges: camera 1xx, perception 2xx, calibration 3xx, robot 4xx. The cycle's range is added with the cycle.
 
 uint16 NONE=0
 
@@ -20,3 +20,8 @@ uint16 NO_PARTS_FOUND=204
 uint16 CALIBRATION_INVALID=301
 uint16 OUTSIDE_CALIBRATED_AREA=302
 uint16 PERCEPTION_UNAVAILABLE=303
+
+# robot 4xx
+uint16 EMERGENCY_STOP=401
+uint16 POSE_UNREACHABLE=402
+uint16 RESET_REQUIRED=403

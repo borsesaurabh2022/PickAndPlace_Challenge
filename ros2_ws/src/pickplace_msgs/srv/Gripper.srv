@@ -1,0 +1,7 @@
+#request definition
+bool close               # true: close, false: open
+---
+#response definition
+bool holds_part          # gripper feedback: a part is held between the fingers
+uint16 error_code        # one of pickplace_msgs/ErrorCodes
+string message

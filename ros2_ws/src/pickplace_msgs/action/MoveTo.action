@@ -1,0 +1,13 @@
+#goal definition
+uint8 JOINT=0                # fast move through free space
+uint8 LINEAR=1               # straight line, near the table
+geometry_msgs/Pose target    # tool pose in the robot base frame (m)
+uint8 motion                 # JOINT or LINEAR
+---
+#result definition
+uint16 error_code            # one of pickplace_msgs/ErrorCodes
+string message
+---
+#feedback definition
+geometry_msgs/Pose current   # tool pose now
+float32 progress             # 0 ... 1
