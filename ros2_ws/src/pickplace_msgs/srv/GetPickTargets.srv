@@ -1,0 +1,8 @@
+#request definition
+string method            # detection method: "threshold" or "edges"
+---
+#response definition
+std_msgs/Header header   # robot base frame, stamp of the image the parts were found in
+pickplace_msgs/PickTarget[] targets
+uint16 error_code        # one of pickplace_msgs/ErrorCodes
+string message

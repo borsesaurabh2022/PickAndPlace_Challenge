@@ -14,10 +14,13 @@ find_package(std_msgs REQUIRED)
 set(msg_files
   "msg/ErrorCodes.msg"
   "msg/DetectedPart.msg"
+  "msg/PickTarget.msg"
 )
 
 set(srv_files
   "srv/DetectParts.srv"
+  "srv/GetPickTargets.srv"
+  "srv/PixelToRobot.srv"
 )
 
 rosidl_generate_interfaces(${PROJECT_NAME}
