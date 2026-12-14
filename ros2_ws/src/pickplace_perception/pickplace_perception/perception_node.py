@@ -19,8 +19,8 @@ from rclpy.node import Node
 from rclpy.parameter import Parameter
 from rclpy.qos import DurabilityPolicy
 from rclpy.qos import QoSProfile
+from rclpy.time import Time
 from sensor_msgs.msg import Image
-from std_msgs.msg import String
 
 from pickplace_msgs.msg import DetectedPart
 from pickplace_msgs.msg import ErrorCodes
@@ -38,7 +38,14 @@ class PerceptionNode(Node):
         super().__init__("perception_node", **kwargs)
 
         method = self.declare_parameter("method", "threshold").value
+        # the camera's source, set by the launch file for both nodes: "webcam" or "image", and its name
+        # for the info bar, e.g. "0" (camera index) or "six_objects.jpg"
+        self.source = self.declare_parameter("source", "webcam").value
+        self.source_name = self.declare_parameter("source_name", "").value
+        self.max_image_age = self.declare_parameter("max_image_age", 2.0).value  # s, webcam frames only
         self.annotated_max_width = self.declare_parameter("annotated_max_width", 1024).value
+        if self.source not in ("webcam", "image"):
+            raise ValueError(f"Invalid source '{self.source}', use webcam or image")
         # every detector setting can be tuned as detection.<name>
         defaults = DetectorConfig()
         tuning = {
@@ -49,7 +56,6 @@ class PerceptionNode(Node):
         self.config = DetectorConfig(method=method, **tuning)  # a wrong method stops the node here
 
         self.bridge = CvBridge()
-        self.image_source = ""
         self.header = None  # of the latest frame
         self.image = None
         self.detections = []
@@ -57,14 +63,13 @@ class PerceptionNode(Node):
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(Image, "image_raw", self.image_cb, latched)
-        self.create_subscription(String, "image_source", self.image_source_cb, latched)
         # viewers like rqt_image_view subscribe volatile and would miss a single latched image, so each new
         # subscriber gets the latest annotated image sent again
         self.annotated_pub = self.create_publisher(
             Image, "annotated_image", latched, event_callbacks=PublisherEventCallbacks(matched=self.viewer_matched_cb)
         )
         self.create_service(DetectParts, "detect_parts", self.detect_parts_cb)
-        self.get_logger().info(f"Detecting parts with method {method}")
+        self.get_logger().info(f"Detecting parts in frames from the {self.source}, method {method}")
 
     def image_cb(self, msg):
         try:
@@ -89,11 +94,6 @@ class PerceptionNode(Node):
         if info.current_count_change > 0 and self.image is not None:
             self.publish_annotated()
 
-    def image_source_cb(self, msg):
-        self.image_source = msg.data
-        if self.image is not None:
-            self.publish_annotated()  # the frame came first: redraw the info bar with the source
-
     def detect_parts_cb(self, request, response):
         try:
             if request.method != self.config.method:
@@ -102,6 +102,11 @@ class PerceptionNode(Node):
                 raise self.error
             if self.image is None:
                 raise PerceptionError(ErrorCodes.NO_IMAGE, "No image received on image_raw yet")
+            # a webcam sends new frames all the time, an old one means the camera has stopped;
+            # a saved image is a single frame and never gets newer
+            age = (self.get_clock().now() - Time.from_msg(self.header.stamp)).nanoseconds / 1e9
+            if self.source == "webcam" and age > self.max_image_age:
+                raise PerceptionError(ErrorCodes.NO_IMAGE, f"Latest frame is {age:.1f} s old (camera stopped?)")
         except PerceptionError as error:
             self.get_logger().error(f"detect_parts: {error}")
             response.error_code = error.code
@@ -131,7 +136,8 @@ class PerceptionNode(Node):
             self.publish_annotated()
 
     def publish_annotated(self):
-        annotated = annotate(self.image, self.detections, info_text(self.image_source, self.config.method))
+        info = info_text(self.source, self.source_name, self.config.method)
+        annotated = annotate(self.image, self.detections, info)
         width = annotated.shape[1]
         if width > self.annotated_max_width:  # large images get lost on the way to best-effort viewers
             scale = self.annotated_max_width / width

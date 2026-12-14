@@ -1,10 +1,9 @@
 ### perception config file ###
-# the camera source and image and the detection method are launch arguments, see perception.launch.py
+# source, device, image and method are launch arguments, see perception.launch.py
 
 /**/camera_node:
   ros__parameters:
-    camera_index: 0
-    attempts: 3                 # quick attempts before the source counts as unavailable
+    attempts: 3                # quick attempts before the source counts as unavailable
     retry_delay: 1.0            # s, between the quick attempts
     reconnect_delay: 5.0        # s, between later attempts
     exit_on_failure: false      # true: exit instead of retrying, e.g. to let the launch file restart the node
@@ -14,6 +13,7 @@
 
 /**/perception_node:
   ros__parameters:
+    max_image_age: 2.0          # s, an older webcam frame means the camera stopped: detect_parts gives NO_IMAGE
     annotated_max_width: 1024   # px, larger annotated images are scaled down: best-effort viewers lose them
 
     detection:

@@ -1,5 +1,6 @@
 # Licensed under MIT. See LICENSE file. Copyright Saurabh Borse.
 import os
+import re
 
 from ament_index_python.packages import get_package_share_directory
 from launch import LaunchDescription
@@ -19,6 +20,12 @@ def find_image(image, data_dir):
     return sample if os.path.isfile(sample) else path  # camera_node reports a missing image
 
 
+def device_label(device):
+    """Return a short camera name for the info bar: video0, or Logitech_C270_1A2B3C for a /dev/v4l/by-id link."""
+    name = re.sub(r"-video-index\d+$", "", os.path.basename(device))
+    return name.removeprefix("usb-")
+
+
 def launch_nodes_withconfig(context, *args, **kwargs):
 
     package_dir = get_package_share_directory("pickplace_perception")
@@ -27,26 +34,34 @@ def launch_nodes_withconfig(context, *args, **kwargs):
     namespace = LaunchConfiguration("namespace")
     config = LaunchConfiguration("config")
     launch_viewer = LaunchConfiguration("launch_viewer")
+    source = LaunchConfiguration("source").perform(context)
+    device = LaunchConfiguration("device").perform(context)
+    if not device.startswith("/dev/"):
+        raise ValueError(f"device must be a device path, e.g. /dev/video0 or /dev/v4l/by-id/... (got '{device}')")
     image_path = find_image(LaunchConfiguration("image").perform(context), os.path.join(package_dir, "data"))
     prefix = namespace.perform(context).strip("/")
     annotated_topic = f"/{prefix}/annotated_image" if prefix else "/annotated_image"
 
+    # one source for both nodes: the camera reads it, perception names it in the info bar
     camera_node = Node(
         package="pickplace_perception",
         executable="camera_node.py",
         name="camera_node",
         namespace=namespace,
         output="screen",
-        parameters=[config, {"source": LaunchConfiguration("source"), "image_path": image_path}],
+        emulate_tty=True,  # coloured log: warnings yellow, errors red
+        parameters=[config, {"source": source, "device": device, "image_path": image_path}],
     )
 
+    source_name = device_label(device) if source == "webcam" else os.path.basename(image_path)
     perception_node = Node(
         package="pickplace_perception",
         executable="perception_node.py",
         name="perception_node",
         namespace=namespace,
         output="screen",
-        parameters=[config, {"method": LaunchConfiguration("method")}],
+        emulate_tty=True,
+        parameters=[config, {"source": source, "source_name": source_name, "method": LaunchConfiguration("method")}],
     )
 
     viewer_node = Node(
@@ -73,6 +88,12 @@ def generate_launch_description():
         default_value="webcam",
         choices=["webcam", "image"],
         description="Camera source: webcam (a continuous stream) or image (a saved image, published once)",
+    )
+
+    declare_device_cmd = DeclareLaunchArgument(
+        "device",
+        default_value="/dev/video0",
+        description="Webcam for source webcam: a device path, best a stable link from ls /dev/v4l/by-id/",
     )
 
     declare_image_cmd = DeclareLaunchArgument(
@@ -106,6 +127,7 @@ def generate_launch_description():
     # Declare the launch options
     ld.add_action(declare_namespace_cmd)
     ld.add_action(declare_source_cmd)
+    ld.add_action(declare_device_cmd)
     ld.add_action(declare_image_cmd)
     ld.add_action(declare_method_cmd)
     ld.add_action(declare_config_cmd)

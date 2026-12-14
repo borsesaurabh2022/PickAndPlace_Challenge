@@ -17,7 +17,6 @@ from rclpy.node import Node
 from rclpy.qos import DurabilityPolicy
 from rclpy.qos import QoSProfile
 from sensor_msgs.msg import Image
-from std_msgs.msg import String
 
 from pickplace_msgs.msg import ErrorCodes
 from pickplace_perception.errors import PerceptionError
@@ -29,9 +28,9 @@ REQUESTED_RESOLUTION = (640, 480)  # the calibrated camera of the brief, drivers
 class WebcamReader:
     """Webcam through OpenCV, the first frames are dropped while auto-exposure settles."""
 
-    def __init__(self, index, warmup_frames):
-        self.index = index
-        self.name = f"webcam {index}"
+    def __init__(self, device, warmup_frames):
+        self.device = device  # e.g. /dev/video0, or a stable link from /dev/v4l/by-id/
+        self.name = f"webcam {device}"
         self.warmup_frames = warmup_frames
         self.capture = None
 
@@ -46,11 +45,11 @@ class WebcamReader:
             self.capture = None
 
     def _open(self):
-        capture = cv2.VideoCapture(self.index)
+        capture = cv2.VideoCapture(self.device, cv2.CAP_V4L2)
         if not capture.isOpened():
             capture.release()
             raise PerceptionError(
-                ErrorCodes.WEBCAM_MISSING, f"Webcam {self.index} not available (disconnected, in use or no permission)"
+                ErrorCodes.WEBCAM_MISSING, f"Webcam {self.device} not available (disconnected, in use or no permission)"
             )
         capture.set(cv2.CAP_PROP_FRAME_WIDTH, REQUESTED_RESOLUTION[0])
         capture.set(cv2.CAP_PROP_FRAME_HEIGHT, REQUESTED_RESOLUTION[1])
@@ -63,7 +62,7 @@ class WebcamReader:
         ok, frame = self.capture.read()
         if not ok or frame is None:
             self.close()  # the next read reconnects
-            raise PerceptionError(ErrorCodes.WEBCAM_READ_FAILED, f"Webcam {self.index} returned no frame")
+            raise PerceptionError(ErrorCodes.WEBCAM_READ_FAILED, f"Webcam {self.device} returned no frame")
         return frame
 
 
@@ -93,11 +92,11 @@ class ImageReader:
 
 class CameraNode(Node):
 
-    def __init__(self):
-        super().__init__("camera_node")
+    def __init__(self, **kwargs):
+        super().__init__("camera_node", **kwargs)
 
         self.source = self.declare_parameter("source", "webcam").value
-        camera_index = self.declare_parameter("camera_index", 0).value
+        device = self.declare_parameter("device", "/dev/video0").value
         image_path = self.declare_parameter("image_path", "").value
         self.attempts = self.declare_parameter("attempts", 3).value
         self.retry_delay = self.declare_parameter("retry_delay", 1.0).value
@@ -115,18 +114,17 @@ class CameraNode(Node):
             raise ValueError("publish_rate must be positive and attempts at least 1")
 
         if self.source == "webcam":
-            self.reader = WebcamReader(camera_index, warmup_frames)
+            self.reader = WebcamReader(device, warmup_frames)
         else:
             self.reader = ImageReader(image_path)
         self.failures = 0
         self.next_attempt = 0.0  # time.monotonic() before which a failed source is left alone
-        self.announced = False  # source published on image_source yet
+        self.first_frame = True
 
         self.bridge = CvBridge()
         # latched, so a node that starts later still gets the last frame, and the single image is not lost
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.image_pub = self.create_publisher(Image, "image_raw", latched)
-        self.source_pub = self.create_publisher(String, "image_source", latched)
         self.timer = self.create_timer(1.0 / publish_rate, self.capture_cb)
         self.get_logger().info(f"Camera node started with {self.reader.name}")
 
@@ -142,9 +140,8 @@ class CameraNode(Node):
         if self.failures:
             self.get_logger().info(f"Frames from {self.reader.name} again")
             self.failures = 0
-        if not self.announced:
-            self.source_pub.publish(String(data=self.reader.name))  # latched, once is enough
-            self.announced = True
+        if self.first_frame:
+            self.first_frame = False
             self.get_logger().info(f"Publishing {self.reader.name} on {self.image_pub.topic_name}")
 
         msg = self.bridge.cv2_to_imgmsg(frame, encoding="bgr8")
@@ -166,7 +163,7 @@ class CameraNode(Node):
             ErrorCodes.CAMERA_UNAVAILABLE, f"No frame from {self.reader.name} after {self.attempts} attempts"
         )
         if self.exit_on_failure:
-            raise unavailable
+            raise unavailable from error  # the reason of the last attempt travels with it
         if self.failures == self.attempts:
             self.get_logger().error(f"{unavailable}, retrying every {self.reconnect_delay:.1f} s")
         self.next_attempt = time.monotonic() + self.reconnect_delay
