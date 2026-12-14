@@ -12,6 +12,12 @@ find_package(ament_cmake_python REQUIRED)
 # the library: calibration, errors
 ament_python_install_package(${PROJECT_NAME})
 
+install(
+  PROGRAMS
+    ${PROJECT_NAME}/calibration_node.py
+  DESTINATION lib/${PROJECT_NAME}
+)
+
 if(BUILD_TESTING)
   find_package(ament_lint_auto REQUIRED)
   find_package(ament_cmake_flake8 REQUIRED)
@@ -26,6 +32,9 @@ if(BUILD_TESTING)
   ament_pep257(--add-ignore D213)
 
   ament_add_pytest_test(test_calibration test/test_calibration.py
+    APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
+  )
+  ament_add_pytest_test(test_calibration_node test/test_calibration_node.py
     APPEND_ENV PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}
   )
 endif()
