@@ -2,6 +2,7 @@
 string method            # "threshold" or "edges"
 ---
 #response definition
+std_msgs/Header header   # frame of the poses (robot base), stamp of the image they were found in
 pickplace_msgs/DetectedPart[] parts
 uint16 error_code        # one of pickplace_msgs/ErrorCodes
 string message
