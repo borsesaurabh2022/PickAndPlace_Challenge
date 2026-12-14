@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 # Licensed under MIT. See LICENSE file. Copyright Saurabh Borse.
 """Publish frames on image_raw: a continuous stream from the webcam, or a saved image once.
 

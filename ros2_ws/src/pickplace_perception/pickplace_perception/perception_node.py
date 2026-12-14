@@ -1,4 +1,4 @@
-#!/usr/bin/env python3
+#!/usr/bin/python3
 # Licensed under MIT. See LICENSE file. Copyright Saurabh Borse.
 """Detect and annotate the parts in every frame on image_raw, and return the latest parts on detect_parts.
 
