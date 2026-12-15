@@ -1,0 +1,232 @@
+// Licensed under MIT. See LICENSE file. Copyright Saurabh Borse.
+
+#include <cmath>
+#include <functional>
+#include <memory>
+#include <stdexcept>
+#include <string>
+#include <thread>
+#include <vector>
+
+#include "ament_index_cpp/get_package_prefix.hpp"
+#include "ament_index_cpp/get_package_share_directory.hpp"
+#include "pickplace_cycle/cycle_node.hpp"
+#include "pickplace_msgs/msg/error_codes.hpp"
+
+namespace pickplace_cycle {
+
+using pickplace_msgs::msg::ErrorCodes;
+
+namespace {
+
+/**
+ * @brief Pose of a tool pointing straight down (roll 180 deg, pitch 0)
+ * @param values x, y, z in m and yaw in deg
+ */
+geometry_msgs::msg::Pose toolDownPose(const std::vector<double> &values) {
+  if (values.size() != 4) {
+    throw std::invalid_argument("a pose needs x, y, z in m and yaw in deg");
+  }
+  geometry_msgs::msg::Pose pose;
+  pose.position.x = values[0];
+  pose.position.y = values[1];
+  pose.position.z = values[2];
+  const double half_yaw = values[3] * M_PI / 180.0 / 2.0;
+  pose.orientation.x = std::cos(half_yaw);
+  pose.orientation.y = std::sin(half_yaw);
+  pose.orientation.z = 0.0;
+  pose.orientation.w = 0.0;
+  return pose;
+}
+
+} // namespace
+
+StepLogger::StepLogger(BT::TreeNode *root, const rclcpp::Logger &logger)
+    : BT::StatusChangeLogger(root), logger_(logger) {}
+
+void StepLogger::callback(BT::Duration /*timestamp*/, const BT::TreeNode &node,
+                          BT::NodeStatus prev_status, BT::NodeStatus status) {
+  std::lock_guard<std::mutex> lock(mutex_);
+  // a step is a leaf of the tree: an action or a condition
+  const bool step = node.type() == BT::NodeType::ACTION ||
+                    node.type() == BT::NodeType::CONDITION;
+  if (step && prev_status == BT::NodeStatus::IDLE) {
+    step_ = node.name();
+    RCLCPP_INFO(logger_, "-> %s", step_.c_str());
+  }
+  // the tree names the pick and place of one part "PickAndPlacePart"
+  if (node.name() == "PickAndPlacePart" && status == BT::NodeStatus::SUCCESS) {
+    ++parts_placed_;
+  }
+}
+
+void StepLogger::reset() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  step_.clear();
+  parts_placed_ = 0;
+}
+
+std::string StepLogger::step() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return step_;
+}
+
+unsigned StepLogger::parts_placed() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return parts_placed_;
+}
+
+CycleNode::CycleNode() : rclcpp::Node("cycle_node") {
+  tree_file_ = declare_parameter<std::string>("tree_file", "");
+  plugins_ = declare_parameter<std::vector<std::string>>(
+      "plugins",
+      {"pickplace_get_pick_targets_action_bt_node",
+       "pickplace_wait_for_part_action_bt_node",
+       "pickplace_target_poses_action_bt_node",
+       "pickplace_move_to_action_bt_node", "pickplace_gripper_action_bt_node",
+       "pickplace_holds_part_condition_bt_node"});
+  home_ = toolDownPose(declare_parameter<std::vector<double>>(
+      "home_pose", {0.2, 0.2, 0.25, 0.0}));
+  place_ = toolDownPose(declare_parameter<std::vector<double>>(
+      "place_pose", {0.25, 0.2, 0.02, 0.0}));
+  place_above_ = place_;
+  place_above_.position.z +=
+      declare_parameter<double>("place_approach_offset_mm", 50.0) / 1000.0;
+  part_timeout_s_ = declare_parameter<double>("part_timeout_s", 3.0);
+  tick_rate_ = declare_parameter<double>("tick_rate", 50.0);
+  groot_port_ = declare_parameter<int>("groot_port", 1667);
+  if (tree_file_.empty()) {
+    tree_file_ =
+        ament_index_cpp::get_package_share_directory("pickplace_cycle") +
+        "/behavior_trees/pick_and_place.xml";
+  }
+}
+
+void CycleNode::init() {
+  // everything the steps of the tree share
+  blackboard_ = BT::Blackboard::create();
+  blackboard_->set<rclcpp::Node::SharedPtr>("node", shared_from_this());
+  blackboard_->set("home", home_);
+  blackboard_->set("place", place_);
+  blackboard_->set("place_above", place_above_);
+  blackboard_->set("part_timeout", part_timeout_s_);
+  blackboard_->set<std::string>("method", "threshold");
+  blackboard_->set<int>("part_id", 0);
+  blackboard_->set<uint16_t>("error_code", ErrorCodes::NONE);
+  blackboard_->set<std::string>("error_message", "");
+
+  const std::string lib_dir =
+      ament_index_cpp::get_package_prefix("pickplace_cycle") + "/lib/";
+  for (const auto &plugin : plugins_) {
+    factory_.registerFromPlugin(lib_dir + "lib" + plugin + ".so");
+  }
+  tree_ = factory_.createTreeFromFile(tree_file_, blackboard_);
+  step_logger_ = std::make_unique<StepLogger>(tree_.rootNode(), get_logger());
+  groot_publisher_ = std::make_unique<BT::Groot2Publisher>(tree_, groot_port_);
+
+  using std::placeholders::_1;
+  using std::placeholders::_2;
+  server_ = rclcpp_action::create_server<RunCycle>(
+      this, "run_cycle", std::bind(&CycleNode::handleGoal, this, _1, _2),
+      std::bind(&CycleNode::handleCancel, this, _1),
+      std::bind(&CycleNode::handleAccepted, this, _1));
+  RCLCPP_INFO(get_logger(), "Cycle ready: %s, Groot2 on port %d",
+              tree_file_.c_str(), groot_port_);
+}
+
+rclcpp_action::GoalResponse
+CycleNode::handleGoal(const rclcpp_action::GoalUUID & /*uuid*/,
+                      std::shared_ptr<const RunCycle::Goal> /*goal*/) {
+  if (running_.exchange(true)) {
+    RCLCPP_ERROR(get_logger(), "run_cycle rejected: a cycle is running");
+    return rclcpp_action::GoalResponse::REJECT;
+  }
+  return rclcpp_action::GoalResponse::ACCEPT_AND_EXECUTE;
+}
+
+rclcpp_action::CancelResponse
+CycleNode::handleCancel(const std::shared_ptr<GoalHandle> /*goal_handle*/) {
+  return rclcpp_action::CancelResponse::ACCEPT;
+}
+
+void CycleNode::handleAccepted(const std::shared_ptr<GoalHandle> goal_handle) {
+  std::thread([this, goal_handle]() { execute(goal_handle); }).detach();
+}
+
+void CycleNode::execute(const std::shared_ptr<GoalHandle> goal_handle) {
+  const std::string method = goal_handle->get_goal()->method;
+  blackboard_->set<std::string>("method", method);
+  blackboard_->set<int>("part_id", 0);
+  blackboard_->set<uint16_t>("error_code", ErrorCodes::NONE);
+  blackboard_->set<std::string>("error_message", "");
+  step_logger_->reset();
+  RCLCPP_INFO(get_logger(), "Cycle started, method %s", method.c_str());
+
+  auto feedback = std::make_shared<RunCycle::Feedback>();
+  auto result = std::make_shared<RunCycle::Result>();
+  rclcpp::Rate rate(tick_rate_);
+  BT::NodeStatus status = BT::NodeStatus::RUNNING;
+  try {
+    while (rclcpp::ok() && status == BT::NodeStatus::RUNNING) {
+      if (goal_handle->is_canceling()) {
+        tree_.haltTree();
+        result->parts_placed = step_logger_->parts_placed();
+        result->message = "Cycle cancelled";
+        RCLCPP_WARN(get_logger(), "%s", result->message.c_str());
+        goal_handle->canceled(result);
+        running_ = false;
+        return;
+      }
+      status = tree_.tickOnce();
+      const int part_id = blackboard_->get<int>("part_id");
+      const std::string step = step_logger_->step();
+      if (part_id != feedback->part_id || step != feedback->step) {
+        feedback->part_id = part_id;
+        feedback->step = step;
+        goal_handle->publish_feedback(feedback);
+      }
+      rate.sleep();
+    }
+  } catch (const std::exception &error) {
+    // a broken tree or step configuration, e.g. a missing port
+    status = BT::NodeStatus::FAILURE;
+    blackboard_->set<std::string>("error_message", error.what());
+    RCLCPP_ERROR(get_logger(), "%s", error.what());
+  }
+  tree_.haltTree();
+
+  result->parts_placed = step_logger_->parts_placed();
+  if (status == BT::NodeStatus::SUCCESS) {
+    result->error_code = ErrorCodes::NONE;
+    result->message = std::to_string(result->parts_placed) + " parts placed";
+    RCLCPP_INFO(get_logger(), "Cycle finished: %s", result->message.c_str());
+    goal_handle->succeed(result);
+  } else {
+    result->error_code = blackboard_->get<uint16_t>("error_code");
+    result->message = blackboard_->get<std::string>("error_message");
+    if (result->message.empty()) {
+      result->message = "Cycle stopped";
+    }
+    RCLCPP_ERROR(get_logger(), "Cycle failed after %u parts placed: %s",
+                 result->parts_placed, result->message.c_str());
+    goal_handle->abort(result);
+  }
+  running_ = false;
+}
+
+} // namespace pickplace_cycle
+
+int main(int argc, char **argv) {
+  rclcpp::init(argc, argv);
+  auto node = std::make_shared<pickplace_cycle::CycleNode>();
+  try {
+    node->init();
+  } catch (const std::exception &error) {
+    RCLCPP_FATAL(node->get_logger(), "%s, shutting down", error.what());
+    rclcpp::shutdown();
+    return 1;
+  }
+  rclcpp::spin(node);
+  rclcpp::shutdown();
+  return 0;
+}

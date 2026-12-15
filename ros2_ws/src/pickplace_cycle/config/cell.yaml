@@ -1,0 +1,12 @@
+### cell config file ###
+# poses in the robot base frame: x, y, z in m and yaw in deg, tool pointing down
+# home and place lie outside the camera view
+
+/**/cycle_node:
+  ros__parameters:
+    home_pose: [0.200, 0.200, 0.250, 0.0]
+    place_pose: [0.250, 0.200, 0.020, 0.0]
+    place_approach_offset_mm: 50.0   # approach the place position from straight above
+    part_timeout_s: 3.0              # longest wait for the part_present input
+    tick_rate: 50.0                  # Hz, how often the tree is ticked
+    groot_port: 1667                 # live view of the tree in Groot2

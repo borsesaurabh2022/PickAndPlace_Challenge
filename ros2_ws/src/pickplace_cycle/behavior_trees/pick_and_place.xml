@@ -1,0 +1,31 @@
+<?xml version="1.0"?>
+<!-- Licensed under MIT. See LICENSE file. Copyright Saurabh Borse. -->
+<!--
+  Pick every part perception finds and place it, one cycle per part.
+  Blackboard entries set by cycle_node: method, home, place, place_above, part_timeout.
+-->
+<root BTCPP_format="4" main_tree_to_execute="PickAndPlace">
+  <BehaviorTree ID="PickAndPlace">
+    <Sequence name="Cycle">
+      <GetPickTargets name="Get pick targets" method="{method}" targets="{targets}"/>
+      <LoopPickTargets name="Each part" queue="{targets}" value="{target}">
+        <!-- cycle_node counts the parts placed by this name -->
+        <Sequence name="PickAndPlacePart">
+          <WaitForPart name="Wait for part" timeout="{part_timeout}"/>
+          <TargetPoses name="Target poses" target="{target}" part_id="{part_id}" approach="{approach}" pick="{pick}"/>
+          <Gripper name="Open gripper" close="false"/>
+          <MoveTo name="Approach" pose="{approach}" motion="JOINT"/>
+          <MoveTo name="Descend" pose="{pick}" motion="LINEAR"/>
+          <Gripper name="Close gripper" close="true" holds_part="{holds_part}"/>
+          <HoldsPart name="Check grip" holds_part="{holds_part}"/>
+          <MoveTo name="Lift" pose="{approach}" motion="LINEAR"/>
+          <MoveTo name="Above place" pose="{place_above}" motion="JOINT"/>
+          <MoveTo name="Lower" pose="{place}" motion="LINEAR"/>
+          <Gripper name="Release" close="false"/>
+          <MoveTo name="Retreat" pose="{place_above}" motion="LINEAR"/>
+          <MoveTo name="Home" pose="{home}" motion="JOINT"/>
+        </Sequence>
+      </LoopPickTargets>
+    </Sequence>
+  </BehaviorTree>
+</root>
