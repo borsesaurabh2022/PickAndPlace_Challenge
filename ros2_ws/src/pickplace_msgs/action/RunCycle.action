@@ -1,0 +1,11 @@
+#goal definition
+string method                # detection method: "threshold" or "edges"
+---
+#result definition
+uint32 parts_placed
+uint16 error_code            # one of pickplace_msgs/ErrorCodes
+string message
+---
+#feedback definition
+int32 part_id                # part being handled, 0 before the first one
+string step                  # tree step running now, e.g. "Descend"

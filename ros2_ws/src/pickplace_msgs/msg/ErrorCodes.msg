@@ -1,5 +1,5 @@
 # Error codes shared by all pick-and-place interfaces.
-# Ranges: camera 1xx, perception 2xx, calibration 3xx, robot 4xx. The cycle's range is added with the cycle.
+# Ranges: camera 1xx, perception 2xx, calibration 3xx, robot 4xx, cycle 5xx.
 
 uint16 NONE=0
 
@@ -25,3 +25,9 @@ uint16 PERCEPTION_UNAVAILABLE=303
 uint16 EMERGENCY_STOP=401
 uint16 POSE_UNREACHABLE=402
 uint16 RESET_REQUIRED=403
+
+# cycle 5xx
+uint16 PART_TIMEOUT=501
+uint16 GRIP_FAILED=502
+uint16 SERVER_UNAVAILABLE=503   # an action or service the cycle needs is not running
+uint16 GOAL_REJECTED=504
