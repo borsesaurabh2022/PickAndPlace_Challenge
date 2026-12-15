@@ -1,9 +1,0 @@
-# Pick-and-place cell settings, in the robot base frame (mm, degrees).
-
-# Home and place are outside the camera view (y = -200 ... 120 mm).
-home: {x: 200, y: 200, z: 250, yaw: 0}    # Home pose
-place: {x: 250, y: 200, z: 20, yaw: 0}    # where to place the part
-place_approach_offset: 50                 # approach for
-part_timeout_s: 3.0     # how long to wait for the part_present input
-part_poll_s: 0.1        # how often to check that input while waiting
-grip_retries: 2         # extra attempts after a failed grip check, then skip the part
