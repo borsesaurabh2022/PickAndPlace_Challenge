@@ -21,10 +21,13 @@ Use a shell without an active Python venv: the nodes run on the system Python, w
 
 **Build**
 
+The repository holds the ROS 2 packages; clone it into the `src` folder of a workspace:
+
 ```bash
 source /opt/ros/jazzy/setup.bash
+mkdir -p ~/pickplace_ws/src && cd ~/pickplace_ws/src
 git clone -b ROS2 https://github.com/borsesaurabh2022/Neura_PickAndPlace_Challenge.git
-cd Neura_PickAndPlace_Challenge/ros2_ws
+cd ~/pickplace_ws
 rosdep install --from-paths src --ignore-src -y      # first time on the machine: sudo rosdep init && rosdep update
 colcon build
 source install/setup.bash
@@ -33,8 +36,8 @@ source install/setup.bash
 
 ## Solution
 
-Each part is its own ROS 2 package and runs on its own. All commands below run in `ros2_ws` after
-`source install/setup.bash`.
+Each part is its own ROS 2 package and runs on its own. All commands below run in the workspace (`~/pickplace_ws`)
+after `source install/setup.bash`.
 
 ### Part 1: Perception
 
