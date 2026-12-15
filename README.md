@@ -21,17 +21,27 @@ Use a shell without an active Python venv: the nodes run on the system Python, w
 
 **Build**
 
-The repository holds the ROS 2 packages; clone it into the `src` folder of a workspace:
+1. Create a workspace and clone the repository into its `src` folder:
 
-```bash
-source /opt/ros/jazzy/setup.bash
-mkdir -p ~/pickplace_ws/src && cd ~/pickplace_ws/src
-git clone -b ROS2 https://github.com/borsesaurabh2022/Neura_PickAndPlace_Challenge.git
-cd ~/pickplace_ws
-rosdep install --from-paths src --ignore-src -y      # first time on the machine: sudo rosdep init && rosdep update
-colcon build
-source install/setup.bash
-```
+   ```bash
+   mkdir -p ~/pickplace_ws/src && cd ~/pickplace_ws/src
+   git clone -b ROS2 https://github.com/borsesaurabh2022/Neura_PickAndPlace_Challenge.git
+   ```
+
+2. Install the dependencies (the first time on the machine, run `sudo rosdep init && rosdep update` before):
+
+   ```bash
+   cd ~/pickplace_ws
+   source /opt/ros/jazzy/setup.bash
+   rosdep install --from-paths src --ignore-src -y
+   ```
+
+3. Build the workspace and source it:
+
+   ```bash
+   colcon build --symlink-install
+   source install/setup.bash
+   ```
 
 
 ## Solution
@@ -47,14 +57,14 @@ Package `pickplace_perception`, two nodes:
   once).
 - `perception_node` detects each part with one of two methods, `threshold` (binary) or `edges` (Canny), gives its
   centre `(u, v)` in pixels and its angle in degrees, and publishes an annotated image. For a saved image it also
-  saves it as `pickplace_perception/results/<method>/<name>_annotated.jpg`.
+  saves result as `pickplace_perception/results/<method>/<name>_annotated.jpg`.
 
 ![Perception nodes, topics and service](docs/images/perception_architecture.png)
 
 **Run with a saved image**
 
 ```bash
-ros2 launch pickplace_perception perception.launch.py source:=image image:=four_objects launch_rviz:=true
+ros2 launch pickplace_perception perception.launch.py source:=image image:=six_objects launch_rviz:=true
 ```
 
 **Run with a webcam**
@@ -71,7 +81,13 @@ ros2 launch pickplace_perception perception.launch.py source:=webcam device:=/de
 | `method` | `threshold` | `threshold` or `edges` |
 | `launch_rviz` | `false` | Opens RViz with the **Perception** tab |
 
-![Perception in RViz](docs/images/perception_rviz.png)
+**Results** from `pickplace_perception/results/`: `threshold` misses the two white parts of `six_objects`, `edges`
+finds all six.
+
+| Image | `threshold` | `edges` |
+|---|---|---|
+| <img src="pickplace_perception/data/four_objects.jpg" height="210"> | <img src="pickplace_perception/results/threshold/four_objects_annotated.jpg" height="210"> | <img src="pickplace_perception/results/edges/four_objects_annotated.jpg" height="210"> |
+| <img src="pickplace_perception/data/six_objects.jpg" height="210"> | <img src="pickplace_perception/results/threshold/six_objects_annotated.jpg" height="210"> | <img src="pickplace_perception/results/edges/six_objects_annotated.jpg" height="210"> |
 
 Without RViz, ask for the parts with:
 
@@ -119,8 +135,11 @@ ros2 service call /pixel_to_robot pickplace_msgs/srv/PixelToRobot "{u: 320.0, v:
 **Run with the perception and RViz**
 
 ```bash
-ros2 launch pickplace_calibration calibration.launch.py source:=image image:=four_objects launch_rviz:=true
+ros2 launch pickplace_calibration calibration.launch.py source:=image image:=six_objects launch_rviz:=true
 ```
+
+In the **Calibration** tab choose a method and press **Get pick targets** to fetch the poses of the parts (`edges` finds
+all six).
 
 | Argument | Default | Meaning |
 |---|---|---|
@@ -133,7 +152,7 @@ ros2 launch pickplace_calibration calibration.launch.py source:=image image:=fou
 Without RViz, with the perception running:
 
 ```bash
-ros2 service call /get_pick_targets pickplace_msgs/srv/GetPickTargets "{method: threshold}"
+ros2 service call /get_pick_targets pickplace_msgs/srv/GetPickTargets "{method: edges}"
 ```
 
 **Errors.** Calibration points that do not fit (e.g. a typo) stop the node at start, so it never gives wrong poses
@@ -165,23 +184,34 @@ Packages `pickplace_robot` and `pickplace_cycle`:
 
 **Behavior tree**
 
-The whole run: the E-stop guard is checked again on every tick, and if the guarded cycle fails, the emergency stop
-branch raises the alarm.
+The cycle is executed by a behavior tree (BehaviorTree.CPP, `behavior_trees/pick_and_place.xml`), which `cycle_node`
+ticks 50 times a second. Its leaves are plugins of this package:
 
-![Behavior tree of the run](docs/images/behavior_tree_run.png)
+- Action nodes do a step through the other nodes: `MoveTo` (action `move_to`), `Gripper` (service `gripper`),
+  `GetPickTargets`, `WaitForPart`, `TargetPoses` and `RaiseAlarm`.
+- Condition nodes check a state and return success or failure: `EStopReleased` (from `robot_state`), `HoldsPart`
+  (the gripper's feedback) and `LastErrorIs` (the error code of the failed step).
 
-One part: up to 3 grip attempts, then place the part, or skip it with an alarm if it was not gripped.
+Sequences, fallbacks, a retry and a loop from BehaviorTree.CPP connect them into the cycle.
 
-![Behavior tree of one part](docs/images/behavior_tree_part.png)
+**1. The cycle**: the E-stop guard is checked again on every tick, so it stops any running step; if the guarded cycle
+fails on an emergency stop, the emergency stop branch raises the alarm.
+
+![Behavior tree of the cycle](docs/images/behavior_tree_cycle.png)
+
+**2. Pick and place one part** (`PickAndPlacePart` above): up to 3 grip attempts, each checked with `HoldsPart`, then
+the part is placed, or skipped with an alarm if it was not gripped.
+
+![Behavior tree of picking and placing one part](docs/images/behavior_tree_pick_and_place_part.png)
 
 **Run with RViz**
 
 ```bash
-ros2 launch pickplace_cycle cell.launch.py source:=image image:=four_objects launch_rviz:=true
+ros2 launch pickplace_cycle cell.launch.py source:=image image:=six_objects launch_rviz:=true
 ```
 
-In the **Cycle** tab press **Run cycle**. Try the failure cases with **Fail next grips**, **EMERGENCY STOP** and
-**Reset**, and **Part present**.
+In the **Cycle** tab choose `edges` (to pick all six parts) and press **Run cycle**. Try the failure cases with
+**Fail next grips**, **EMERGENCY STOP** and **Reset**, and **Part present**.
 
 | Argument | Default | Meaning |
 |---|---|---|
@@ -195,8 +225,8 @@ In the **Cycle** tab press **Run cycle**. Try the failure cases with **Fail next
 **Run without RViz**
 
 ```bash
-ros2 launch pickplace_cycle cell.launch.py source:=image image:=four_objects
-ros2 action send_goal --feedback /run_cycle pickplace_msgs/action/RunCycle "{method: threshold}"
+ros2 launch pickplace_cycle cell.launch.py source:=image image:=six_objects
+ros2 action send_goal --feedback /run_cycle pickplace_msgs/action/RunCycle "{method: edges}"
 ```
 
 ```bash
