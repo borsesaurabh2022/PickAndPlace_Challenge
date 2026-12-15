@@ -46,9 +46,9 @@ def launch_nodes_withconfig(context, *args, **kwargs):
                     "device": LaunchConfiguration("device"),
                     "image": LaunchConfiguration("image"),
                     "method": LaunchConfiguration("method"),
-                    # given explicitly: this launch's own config and launch_rviz would reach it otherwise
                     "config": PathJoinSubstitution([perception_share, "config", "perception.yaml"]),
                     "launch_rviz": "false",
+                    "save_results": "false",  # results come from the perception on its own
                 }.items(),
             )
         ],

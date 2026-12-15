@@ -43,9 +43,11 @@ after `source install/setup.bash`.
 
 Package `pickplace_perception`, two nodes:
 
-- `camera_node` reads a webcam (a continuous stream) or a saved image (published once).
+- `camera_node` reads a webcam (a continuous stream) or a saved image from `pickplace_perception/data/` (published
+  once).
 - `perception_node` detects each part with one of two methods, `threshold` (binary) or `edges` (Canny), gives its
-  centre `(u, v)` in pixels and its angle in degrees, and publishes an annotated image.
+  centre `(u, v)` in pixels and its angle in degrees, and publishes an annotated image. For a saved image it also
+  saves it as `pickplace_perception/results/<method>/<name>_annotated.jpg`.
 
 ![Perception nodes, topics and service](docs/images/perception_architecture.png)
 
@@ -301,5 +303,5 @@ the cell was stopped.
 
 ## To do
 
-- [ ] Perception: save the annotated image to a file (Part 1 asks for it; now it is only published on
-  `annotated_image`).
+- [x] Perception: save the annotated image to a file (`pickplace_perception/results/`).
+- [ ] Own test photo of real parts, with its annotated result.

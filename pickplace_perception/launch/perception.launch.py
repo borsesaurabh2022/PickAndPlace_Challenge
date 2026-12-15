@@ -53,6 +53,11 @@ def launch_nodes_withconfig(context, *args, **kwargs):
         parameters=[config, {"source": source, "device": device, "image_path": image_path}],
     )
 
+    results_dir = ""
+    if LaunchConfiguration("save_results", default="true").perform(context) == "true":
+        with open(os.path.join(package_dir, "source_dir")) as file:
+            results_dir = os.path.join(file.read().strip(), "results")
+
     source_name = device_label(device) if source == "webcam" else os.path.basename(image_path)
     perception_node = Node(
         package="pickplace_perception",
@@ -61,7 +66,15 @@ def launch_nodes_withconfig(context, *args, **kwargs):
         namespace=namespace,
         output="screen",
         emulate_tty=True,
-        parameters=[config, {"source": source, "source_name": source_name, "method": LaunchConfiguration("method")}],
+        parameters=[
+            config,
+            {
+                "source": source,
+                "source_name": source_name,
+                "method": LaunchConfiguration("method"),
+                "results_dir": results_dir,
+            },
+        ],
     )
 
     # RViz in the same namespace: the panel and the image display use relative names

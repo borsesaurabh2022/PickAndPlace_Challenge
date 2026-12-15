@@ -45,7 +45,8 @@ def launch_nodes_withconfig(context, *args, **kwargs):
             "device": LaunchConfiguration("device"),
             "image": LaunchConfiguration("image"),
             "method": LaunchConfiguration("method"),
-            "launch_rviz": "false",  # the cell's own launch_rviz would reach it otherwise
+            "launch_rviz": "false",
+            "save_results": "false",  # results come from the perception on its own
         },
     )
     calibration = include(

@@ -12,7 +12,7 @@ import pytest
 
 from pickplace_perception.detection import detect_parts, DetectorConfig
 
-DATA = Path(__file__).parent / "data"
+DATA = Path(__file__).parents[1] / "data"  # the package's images
 CENTRE_TOLERANCE_PX = 3.0
 ANGLE_TOLERANCE_DEG = 1.0
 

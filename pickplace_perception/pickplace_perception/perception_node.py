@@ -1,12 +1,10 @@
 #!/usr/bin/python3
 # Licensed under MIT. See LICENSE file. Copyright Saurabh Borse.
-"""Detect and annotate the parts in every frame on image_raw, and return the latest parts on detect_parts.
-
-A webcam gives a continuous stream on annotated_image, a saved image one annotated image per method requested.
-"""
+"""Detect and annotate the parts in every frame on image_raw, and return the latest parts on detect_parts."""
 
 from dataclasses import fields
 from dataclasses import replace
+import os
 import sys
 
 import cv2
@@ -38,12 +36,12 @@ class PerceptionNode(Node):
         super().__init__("perception_node", **kwargs)
 
         method = self.declare_parameter("method", "threshold").value
-        # the camera's source, set by the launch file for both nodes: "webcam" or "image", and its name
-        # for the info bar, e.g. "0" (camera index) or "six_objects.jpg"
         self.source = self.declare_parameter("source", "webcam").value
         self.source_name = self.declare_parameter("source_name", "").value
-        self.max_image_age = self.declare_parameter("max_image_age", 2.0).value  # s, webcam frames only
+        self.max_image_age = self.declare_parameter("max_image_age", 2.0).value
         self.annotated_max_width = self.declare_parameter("annotated_max_width", 1024).value
+        self.results_dir = self.declare_parameter("results_dir", "").value
+
         if self.source not in ("webcam", "image"):
             raise ValueError(f"Invalid source '{self.source}', use webcam or image")
         # every detector setting can be tuned as detection.<name>
@@ -53,8 +51,8 @@ class PerceptionNode(Node):
             for field in fields(DetectorConfig)
             if field.name != "method"
         }
-        self.config = DetectorConfig(method=method, **tuning)  # a wrong method stops the node here
 
+        self.config = DetectorConfig(method=method, **tuning)
         self.bridge = CvBridge()
         self.header = None  # of the latest frame
         self.image = None
@@ -63,8 +61,7 @@ class PerceptionNode(Node):
 
         latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
         self.create_subscription(Image, "image_raw", self.image_cb, latched)
-        # viewers like rqt_image_view subscribe volatile and would miss a single latched image, so each new
-        # subscriber gets the latest annotated image sent again
+
         self.annotated_pub = self.create_publisher(
             Image, "annotated_image", latched, event_callbacks=PublisherEventCallbacks(matched=self.viewer_matched_cb)
         )
@@ -88,7 +85,7 @@ class PerceptionNode(Node):
         self.header = msg.header
         self.image = image
         self.detections = detections
-        self.publish_annotated()
+        self.publish_annotated(save=True)
 
     def viewer_matched_cb(self, info):
         if info.current_count_change > 0 and self.image is not None:
@@ -133,11 +130,14 @@ class PerceptionNode(Node):
         self.get_logger().info(f"Method switched to {method}")
         if self.image is not None:
             self.detections = detect_parts(self.image, self.config)  # the latest frame again, with the new method
-            self.publish_annotated()
+            self.publish_annotated(save=True)
 
-    def publish_annotated(self):
+    def publish_annotated(self, save=False):
+        """Publish the annotated latest frame; save=True also keeps it on disk (not when only resending it)."""
         info = info_text(self.source, self.source_name, self.config.method)
         annotated = annotate(self.image, self.detections, info)
+        if save:
+            self.save_annotated(annotated)
         width = annotated.shape[1]
         if width > self.annotated_max_width:  # large images get lost on the way to best-effort viewers
             scale = self.annotated_max_width / width
@@ -145,6 +145,21 @@ class PerceptionNode(Node):
         msg = self.bridge.cv2_to_imgmsg(annotated, encoding="bgr8")
         msg.header = self.header
         self.annotated_pub.publish(msg)
+
+    def save_annotated(self, annotated):
+        """Save the full-size annotation of a saved image, one file per image and method."""
+        if self.source != "image" or not self.results_dir:
+            return
+        folder = os.path.join(self.results_dir, self.config.method)
+        path = os.path.join(folder, os.path.splitext(self.source_name)[0] + "_annotated.jpg")
+        try:
+            os.makedirs(folder, exist_ok=True)
+            if not cv2.imwrite(path, annotated, [cv2.IMWRITE_JPEG_QUALITY, 95]):
+                raise OSError("the image could not be written")
+        except OSError as error:
+            self.get_logger().warning(f"Annotated image not saved to {path}: {error}")
+            return
+        self.get_logger().info(f"Annotated image saved to {path}")
 
 
 def part_msg(detection):

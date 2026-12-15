@@ -24,10 +24,17 @@ install(
   DESTINATION lib/${PROJECT_NAME}
 )
 
-# the test images double as sample images for the camera node
+# the images, found by the launch file like a map file, e.g. image:=four_objects; the tests use them too
 install(
-  DIRECTORY test/data/
+  DIRECTORY data/
   DESTINATION share/${PROJECT_NAME}/data
+)
+
+# where the package's source is: perception_node writes its results there, into the repository
+file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/source_dir "${CMAKE_CURRENT_SOURCE_DIR}")
+install(
+  FILES ${CMAKE_CURRENT_BINARY_DIR}/source_dir
+  DESTINATION share/${PROJECT_NAME}
 )
 
 if(BUILD_TESTING)
