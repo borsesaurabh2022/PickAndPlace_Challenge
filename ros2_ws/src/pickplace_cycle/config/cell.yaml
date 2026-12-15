@@ -9,4 +9,4 @@
     place_approach_offset_mm: 50.0   # approach the place position from straight above
     part_timeout_s: 3.0              # longest wait for the part_present input
     tick_rate: 50.0                  # Hz, how often the tree is ticked
-    groot_port: 1667                 # live view of the tree in Groot2
+    groot_port: 1667                 # live view of the tree in Groot2, 0 = off

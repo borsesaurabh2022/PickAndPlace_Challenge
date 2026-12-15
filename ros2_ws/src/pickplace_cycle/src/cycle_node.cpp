@@ -137,7 +137,10 @@ void CycleNode::init() {
   tree_ = factory_.createTreeFromFile(tree_file_, blackboard_);
   step_logger_ =
       std::make_unique<StepLogger>(tree_.rootNode(), blackboard_, get_logger());
-  groot_publisher_ = std::make_unique<BT::Groot2Publisher>(tree_, groot_port_);
+  if (groot_port_ > 0) { // 0: no live view, e.g. for tests running side by side
+    groot_publisher_ =
+        std::make_unique<BT::Groot2Publisher>(tree_, groot_port_);
+  }
 
   using std::placeholders::_1;
   using std::placeholders::_2;

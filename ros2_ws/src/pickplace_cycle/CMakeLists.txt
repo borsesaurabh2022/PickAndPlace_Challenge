@@ -67,8 +67,12 @@ install(
 
 if(BUILD_TESTING)
   find_package(ament_cmake_flake8 REQUIRED)
-  # code style of the launch file, with the project's rules
+  find_package(ament_cmake_pytest REQUIRED)
+  # code style of the launch file and the test, with the project's rules
   ament_flake8(CONFIG_FILE ${CMAKE_CURRENT_SOURCE_DIR}/.flake8)
+
+  # the brief's tests: a successful cycle, a failed grip and an emergency stop, without hardware
+  ament_add_pytest_test(test_cycle test/test_cycle.py TIMEOUT 120)
 endif()
 
 ament_export_include_directories(include)
