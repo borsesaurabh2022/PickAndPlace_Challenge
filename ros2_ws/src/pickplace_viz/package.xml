@@ -11,12 +11,16 @@
 
   <build_depend>qtbase5-dev</build_depend>
 
+  <depend>action_msgs</depend>
   <depend>geometry_msgs</depend>
   <depend>pickplace_msgs</depend>
   <depend>pluginlib</depend>
   <depend>rclcpp</depend>
+  <depend>rclcpp_action</depend>
   <depend>rviz_common</depend>
   <depend>sensor_msgs</depend>
+  <depend>std_msgs</depend>
+  <depend>std_srvs</depend>
   <depend>tf2_ros</depend>
   <depend>visualization_msgs</depend>
 

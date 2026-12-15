@@ -9,7 +9,7 @@
 #include <memory>
 #include <string>
 
-#include "pickplace_msgs/srv/get_pick_targets.hpp"
+#include "pickplace_msgs/msg/pick_targets.hpp"
 #include "rclcpp/rclcpp.hpp"
 #include "sensor_msgs/msg/image.hpp"
 #include "tf2_ros/transform_broadcaster.hpp"
@@ -18,9 +18,10 @@
 namespace pickplace_viz {
 
 /**
- * @brief Shows pick targets in RViz: the camera image with the robot pose of
- * each part (pose_image), per part the frames object_<id>, pick_<id> and
- * approach_<id> (TF), and the calibration outlines on the table (pick_markers)
+ * @brief Shows the pick targets calibration computed last (pick_targets): the
+ * camera image with the robot pose of each part (pose_image), the frames
+ * pick_<id> and approach_<id> (TF), and the calibration outlines on the table
+ * (pick_markers)
  */
 class PoseView {
 public:
@@ -43,13 +44,6 @@ public:
                       const QPolygonF &camera_field,
                       const std::string &base_frame);
 
-  /**
-   * @brief Show the targets of this answer, drawn on the latest camera image;
-   * an answer with an error clears the view and names the error
-   */
-  void
-  showTargets(const pickplace_msgs::srv::GetPickTargets::Response &response);
-
 private:
   void publishImage();
   void publishMarkers();
@@ -57,6 +51,8 @@ private:
 
   rclcpp::Node::SharedPtr node_;
   rclcpp::Subscription<sensor_msgs::msg::Image>::SharedPtr image_sub_;
+  rclcpp::Subscription<pickplace_msgs::msg::PickTargets>::SharedPtr
+      targets_sub_;
   rclcpp::Publisher<sensor_msgs::msg::Image>::SharedPtr image_pub_;
   rclcpp::Publisher<visualization_msgs::msg::MarkerArray>::SharedPtr
       marker_pub_;
@@ -64,7 +60,8 @@ private:
   rclcpp::TimerBase::SharedPtr tf_timer_;
 
   sensor_msgs::msg::Image::ConstSharedPtr image_;
-  pickplace_msgs::srv::GetPickTargets::Response response_;
+  bool image_pending_ = false;
+  pickplace_msgs::msg::PickTargets targets_;
   QSizeF resolution_;
   QPolygonF pixel_area_;
   QPolygonF robot_area_;

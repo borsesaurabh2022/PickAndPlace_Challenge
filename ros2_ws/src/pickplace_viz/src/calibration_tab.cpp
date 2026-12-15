@@ -60,7 +60,7 @@ CalibrationTab::CalibrationTab(QWidget *parent) : QWidget(parent) {
   check_label_ = new QLabel("-");
   check_label_->setWordWrap(true);
   check_table_ =
-      makeTable({"Pixel (px)", "Expected (mm)", "Result (mm)", "Error (mm)"});
+      makeTable({"Point (px)", "Expected (mm)", "Result (mm)", "Error (mm)"});
   check_table_->setMaximumHeight(150);
   auto *check_box = new QGroupBox("Calibration check");
   auto *check_layout = new QVBoxLayout(check_box);
@@ -113,9 +113,9 @@ CalibrationTab::CalibrationTab(QWidget *parent) : QWidget(parent) {
   layout->addWidget(convert_box);
   layout->addWidget(targets_box, 1);
   layout->addWidget(
-      hintLabel("Poses image: the targets on the camera image. 3D view: per "
-                "part the frames object_<id> on the table, pick_<id> and "
-                "approach_<id> (tool pointing down)."));
+      hintLabel(QString(kTableLegend) +
+                "<br>&bull; <b>pick_ / approach_&lt;id&gt;</b>: tool poses "
+                "per part"));
 
   setStatus(connection_label_, "calibration_node: not connected", kGrey);
 
@@ -251,7 +251,9 @@ void CalibrationTab::showCheck(const Check &check) {
         1000;
     worst_mm = std::max(worst_mm, error_mm);
     check_table_->setItem(
-        row, 0, cell(QString("%1, %2").arg(pixel.x()).arg(pixel.y())));
+        row, 0,
+        cell(
+            QString("P%1: %2, %3").arg(row + 1).arg(pixel.x()).arg(pixel.y())));
     check_table_->setItem(
         row, 1,
         cell(QString("%1, %2").arg(mm(expected.x()), mm(expected.y()))));
@@ -348,7 +350,7 @@ void CalibrationTab::getPickTargets() {
 void CalibrationTab::showTargets(const GetPickTargets::Response &response) {
   getting_targets_ = false;
   targets_button_->setEnabled(connected_);
-  pose_view_->showTargets(response);
+  // the views follow by themselves: calibration also publishes on pick_targets
   if (response.error_code != ErrorCodes::NONE) {
     setStatus(targets_label_, errorText(response.error_code, response.message),
               kRed);

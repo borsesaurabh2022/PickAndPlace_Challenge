@@ -16,6 +16,14 @@ constexpr const char *kOrange = "#e65100";
 constexpr const char *kRed = "#c62828";
 constexpr const char *kGrey = "#757575";
 
+// the outlines on the table in the 3D view, in their colours; each tab adds
+// a bullet for its frames
+constexpr const char *kTableLegend =
+    "&bull; <b style='color:#4285f4'>camera_view</b>: what the camera "
+    "sees<br>"
+    "&bull; <b style='color:#00bcd4'>calibrated_area</b>: between the "
+    "calibration points P1-P4";
+
 /**
  * @brief Show a status text in the given colour
  */

@@ -7,6 +7,7 @@ from launch.actions import DeclareLaunchArgument
 from launch.actions import GroupAction
 from launch.actions import IncludeLaunchDescription
 from launch.actions import OpaqueFunction
+from launch.conditions import IfCondition
 from launch.launch_description_sources import PythonLaunchDescriptionSource
 from launch.substitutions import LaunchConfiguration
 from launch.substitutions import PathJoinSubstitution
@@ -44,9 +45,12 @@ def launch_nodes_withconfig(context, *args, **kwargs):
             "device": LaunchConfiguration("device"),
             "image": LaunchConfiguration("image"),
             "method": LaunchConfiguration("method"),
+            "launch_rviz": "false",  # the cell's own launch_rviz would reach it otherwise
         },
     )
-    calibration = include("pickplace_calibration", "calibration.launch.py", {"namespace": namespace})
+    calibration = include(
+        "pickplace_calibration", "calibration.launch.py", {"namespace": namespace, "launch_rviz": "false"}
+    )
     robot = include(
         "pickplace_robot",
         "robot.launch.py",
@@ -63,7 +67,18 @@ def launch_nodes_withconfig(context, *args, **kwargs):
         parameters=[cell_config],
     )
 
-    return [perception, calibration, robot, cycle_node]
+    # RViz in the same namespace: the panel and the displays use relative names
+    rviz_node = Node(
+        condition=IfCondition(LaunchConfiguration("launch_rviz")),
+        package="rviz2",
+        executable="rviz2",
+        name="rviz",
+        namespace=namespace,
+        arguments=["-d", PathJoinSubstitution([FindPackageShare("pickplace_viz"), "rviz", "cycle.rviz"])],
+        output="screen",
+    )
+
+    return [perception, calibration, robot, cycle_node, rviz_node]
 
 
 def generate_launch_description():
@@ -109,6 +124,12 @@ def generate_launch_description():
         description="Parameter file of the cycle: home and place poses, part timeout",
     )
 
+    declare_launch_rviz_cmd = DeclareLaunchArgument(
+        "launch_rviz",
+        default_value="false",
+        description="Open RViz with the cell panel to run the cycle, stop it and inject faults",
+    )
+
     # Create the launch description and populate
     ld = LaunchDescription()
 
@@ -120,6 +141,7 @@ def generate_launch_description():
     ld.add_action(declare_method_cmd)
     ld.add_action(declare_grip_results_cmd)
     ld.add_action(declare_config_cmd)
+    ld.add_action(declare_launch_rviz_cmd)
 
     # Add the actions to launch the whole cell
     ld.add_action(OpaqueFunction(function=launch_nodes_withconfig))

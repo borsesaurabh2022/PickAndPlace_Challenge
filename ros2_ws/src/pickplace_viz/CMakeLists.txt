@@ -7,23 +7,31 @@ endif()
 
 # find dependencies
 find_package(ament_cmake REQUIRED)
+find_package(action_msgs REQUIRED)
 find_package(geometry_msgs REQUIRED)
 find_package(pickplace_msgs REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(rclcpp REQUIRED)
+find_package(rclcpp_action REQUIRED)
 find_package(rviz_common REQUIRED)
 find_package(sensor_msgs REQUIRED)
+find_package(std_msgs REQUIRED)
+find_package(std_srvs REQUIRED)
 find_package(tf2_ros REQUIRED)
 find_package(visualization_msgs REQUIRED)
 find_package(Qt5 REQUIRED COMPONENTS Widgets)
 
 set(dependencies
+  action_msgs
   geometry_msgs
   pickplace_msgs
   pluginlib
   rclcpp
+  rclcpp_action
   rviz_common
   sensor_msgs
+  std_msgs
+  std_srvs
   tf2_ros
   visualization_msgs
 )
@@ -35,10 +43,13 @@ set(CMAKE_AUTOMOC ON)
 add_library(${PROJECT_NAME} SHARED
   src/calibration_tab.cpp
   src/cell_panel.cpp
+  src/cycle_tab.cpp
+  src/cycle_view.cpp
   src/perception_tab.cpp
   src/pose_view.cpp
   include/${PROJECT_NAME}/calibration_tab.hpp
   include/${PROJECT_NAME}/cell_panel.hpp
+  include/${PROJECT_NAME}/cycle_tab.hpp
   include/${PROJECT_NAME}/perception_tab.hpp
 )
 target_include_directories(${PROJECT_NAME} PUBLIC
