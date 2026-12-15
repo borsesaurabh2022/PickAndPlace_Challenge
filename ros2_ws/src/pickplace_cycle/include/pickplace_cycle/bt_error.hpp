@@ -17,13 +17,16 @@ namespace pickplace_cycle {
  * @param node The tree node that failed
  * @param code One of pickplace_msgs/ErrorCodes
  * @param message What went wrong
+ * @param with_step Put the name of the step in front of the message
  * @return BT::NodeStatus::FAILURE
  */
 inline BT::NodeStatus setError(const BT::TreeNode &node, uint16_t code,
-                               const std::string &message) {
+                               const std::string &message,
+                               bool with_step = true) {
   const auto &blackboard = node.config().blackboard;
   blackboard->set<uint16_t>("error_code", code);
-  blackboard->set<std::string>("error_message", node.name() + ": " + message);
+  blackboard->set<std::string>(
+      "error_message", with_step ? node.name() + ": " + message : message);
   return BT::NodeStatus::FAILURE;
 }
 

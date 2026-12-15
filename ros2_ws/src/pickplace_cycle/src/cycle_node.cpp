@@ -48,10 +48,10 @@ StepLogger::StepLogger(BT::TreeNode *root, BT::Blackboard::Ptr blackboard,
 void StepLogger::callback(BT::Duration /*timestamp*/, const BT::TreeNode &node,
                           BT::NodeStatus prev_status, BT::NodeStatus status) {
   std::lock_guard<std::mutex> lock(mutex_);
-  // a step is a leaf of the tree: an action or a condition, but not the
-  // scripts that only keep count
-  const bool step = (node.type() == BT::NodeType::ACTION ||
-                     node.type() == BT::NodeType::CONDITION) &&
+  // a step is an action of the tree, not a script that only keeps count;
+  // conditions are checked often (the E-stop on every tick) and report their
+  // failures themselves
+  const bool step = node.type() == BT::NodeType::ACTION &&
                     node.registrationName() != "Script";
   if (step && prev_status == BT::NodeStatus::IDLE) {
     step_ = node.name();
@@ -97,7 +97,8 @@ CycleNode::CycleNode() : rclcpp::Node("cycle_node") {
        "pickplace_move_to_action_bt_node", "pickplace_gripper_action_bt_node",
        "pickplace_raise_alarm_action_bt_node",
        "pickplace_holds_part_condition_bt_node",
-       "pickplace_last_error_is_condition_bt_node"});
+       "pickplace_last_error_is_condition_bt_node",
+       "pickplace_estop_released_condition_bt_node"});
   home_ = toolDownPose(declare_parameter<std::vector<double>>(
       "home_pose", {0.2, 0.2, 0.25, 0.0}));
   place_ = toolDownPose(declare_parameter<std::vector<double>>(

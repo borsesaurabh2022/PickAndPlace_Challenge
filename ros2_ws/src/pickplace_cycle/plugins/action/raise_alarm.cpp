@@ -32,8 +32,10 @@ BT::NodeStatus RaiseAlarm::tick() {
   alarm.header.stamp = node_->now();
   alarm.code = code.value();
   alarm.part_id = config().blackboard->get<int>("part_id");
-  alarm.message =
-      "Part " + std::to_string(alarm.part_id) + " " + message.value();
+  // part 0: no part was being handled yet
+  alarm.message = alarm.part_id == 0 ? message.value()
+                                     : "Part " + std::to_string(alarm.part_id) +
+                                           ": " + message.value();
   publisher_->publish(alarm);
   RCLCPP_ERROR(node_->get_logger(), "ALARM %u: %s", alarm.code,
                alarm.message.c_str());

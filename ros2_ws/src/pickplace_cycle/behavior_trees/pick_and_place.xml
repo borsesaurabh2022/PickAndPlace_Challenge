@@ -2,6 +2,7 @@
 <!-- Licensed under MIT. See LICENSE file. Copyright Saurabh Borse. -->
 <!--
   Pick every part perception finds and place it, one cycle per part.
+  An emergency stop aborts the cycle at any step, with an alarm; the next run needs the robot's /reset.
   A failed grip is tried 3 times in total; then the part is skipped with an alarm and the job goes on.
   Any other failure stops the job.
   Blackboard entries set by cycle_node: method, home, place, place_above, part_timeout.
@@ -9,53 +10,66 @@
 -->
 <root BTCPP_format="4" main_tree_to_execute="PickAndPlace">
   <BehaviorTree ID="PickAndPlace">
-    <Sequence name="Cycle">
-      <GetPickTargets name="Get pick targets" method="{method}" targets="{targets}"/>
-      <LoopPickTargets name="Each part" queue="{targets}" value="{target}">
-        <Sequence name="PickAndPlacePart">
-          <WaitForPart name="Wait for part" timeout="{part_timeout}"/>
-          <TargetPoses name="Target poses" target="{target}" part_id="{part_id}" approach="{approach}" pick="{pick}"/>
-          <Gripper name="Open gripper" close="false"/>
-          <MoveTo name="Approach" pose="{approach}" motion="JOINT"/>
-          <Fallback name="Pick and place, or skip">
-            <Sequence name="Pick and place">
-              <Script name="Reset attempts" code="grip_attempt := 0"/>
-              <!-- 3 attempts: the first try and up to 2 retries -->
-              <RetryUntilSuccessful name="Grip attempts" num_attempts="3">
-                <Sequence name="Grip attempt">
-                  <Script name="Count attempt" code="grip_attempt += 1"/>
-                  <MoveTo name="Descend" pose="{pick}" motion="LINEAR"/>
-                  <Gripper name="Close gripper" close="true" holds_part="{holds_part}"/>
-                  <Fallback name="Check grip">
-                    <HoldsPart name="Holds part?" holds_part="{holds_part}" attempt="{grip_attempt}"/>
-                    <!-- not held: release it, back up and let the next attempt descend again -->
-                    <ForceFailure name="Try again">
-                      <Sequence name="Release and back up">
-                        <Gripper name="Open again" close="false"/>
-                        <MoveTo name="Back up" pose="{approach}" motion="LINEAR"/>
-                      </Sequence>
-                    </ForceFailure>
-                  </Fallback>
+    <Fallback name="Run or stop">
+      <!-- the E-stop is checked again on every tick, and stops whatever step is running -->
+      <ReactiveSequence name="Guarded cycle">
+        <EStopReleased name="E-stop released?"/>
+        <Sequence name="Cycle">
+          <MoveTo name="Start at home" pose="{home}" motion="JOINT"/>
+          <GetPickTargets name="Get pick targets" method="{method}" targets="{targets}"/>
+          <LoopPickTargets name="Each part" queue="{targets}" value="{target}">
+            <Sequence name="PickAndPlacePart">
+              <TargetPoses name="Target poses" target="{target}" part_id="{part_id}" approach="{approach}" pick="{pick}"/>
+              <WaitForPart name="Wait for part" timeout="{part_timeout}"/>
+              <Gripper name="Open gripper" close="false"/>
+              <MoveTo name="Approach" pose="{approach}" motion="JOINT"/>
+              <Fallback name="Pick and place, or skip">
+                <Sequence name="Pick and place">
+                  <Script name="Reset attempts" code="grip_attempt := 0"/>
+                  <!-- 3 attempts: the first try and up to 2 retries -->
+                  <RetryUntilSuccessful name="Grip attempts" num_attempts="3">
+                    <Sequence name="Grip attempt">
+                      <Script name="Count attempt" code="grip_attempt += 1"/>
+                      <MoveTo name="Descend" pose="{pick}" motion="LINEAR"/>
+                      <Gripper name="Close gripper" close="true" holds_part="{holds_part}"/>
+                      <Fallback name="Check grip">
+                        <HoldsPart name="Holds part?" holds_part="{holds_part}" attempt="{grip_attempt}"/>
+                        <!-- not held: release it, back up and let the next attempt descend again -->
+                        <ForceFailure name="Try again">
+                          <Sequence name="Release and back up">
+                            <Gripper name="Open again" close="false"/>
+                            <MoveTo name="Back up" pose="{approach}" motion="LINEAR"/>
+                          </Sequence>
+                        </ForceFailure>
+                      </Fallback>
+                    </Sequence>
+                  </RetryUntilSuccessful>
+                  <Sequence name="Place part">
+                    <MoveTo name="Lift" pose="{approach}" motion="LINEAR"/>
+                    <MoveTo name="Above place" pose="{place_above}" motion="JOINT"/>
+                    <MoveTo name="Lower" pose="{place}" motion="LINEAR"/>
+                    <Gripper name="Release" close="false"/>
+                    <MoveTo name="Retreat" pose="{place_above}" motion="LINEAR"/>
+                    <MoveTo name="Home" pose="{home}" motion="JOINT"/>
+                  </Sequence>
                 </Sequence>
-              </RetryUntilSuccessful>
-              <Sequence name="Place part">
-                <MoveTo name="Lift" pose="{approach}" motion="LINEAR"/>
-                <MoveTo name="Above place" pose="{place_above}" motion="JOINT"/>
-                <MoveTo name="Lower" pose="{place}" motion="LINEAR"/>
-                <Gripper name="Release" close="false"/>
-                <MoveTo name="Retreat" pose="{place_above}" motion="LINEAR"/>
-                <MoveTo name="Home" pose="{home}" motion="JOINT"/>
-              </Sequence>
+                <!-- only a failed grip skips the part, any other error stops the job -->
+                <Sequence name="Skip part">
+                  <LastErrorIs name="Grip failed?" code="502"/>  <!-- GRIP_FAILED -->
+                  <MoveTo name="Home after skip" pose="{home}" motion="JOINT"/>
+                  <RaiseAlarm name="Alarm" code="502" message="not gripped after 3 attempts, skipped"/>
+                </Sequence>
+              </Fallback>
             </Sequence>
-            <!-- only a failed grip skips the part, any other error stops the job -->
-            <Sequence name="Skip part">
-              <LastErrorIs name="Grip failed?" code="502"/>  <!-- GRIP_FAILED -->
-              <MoveTo name="Home after skip" pose="{home}" motion="JOINT"/>
-              <RaiseAlarm name="Alarm" code="502" message="not gripped after 3 attempts, skipped"/>
-            </Sequence>
-          </Fallback>
+          </LoopPickTargets>
         </Sequence>
-      </LoopPickTargets>
-    </Sequence>
+      </ReactiveSequence>
+      <!-- reached when the guarded cycle failed: an alarm for an E-stop, any other error passes through -->
+      <Sequence name="Emergency stop">
+        <LastErrorIs name="E-stop pressed?" code="401"/>  <!-- EMERGENCY_STOP -->
+        <RaiseAlarm name="E-stop alarm" code="401" message="emergency stop pressed, cycle aborted"/>
+        <AlwaysFailure name="Abort"/>
+      </Sequence>
+    </Fallback>
   </BehaviorTree>
 </root>
