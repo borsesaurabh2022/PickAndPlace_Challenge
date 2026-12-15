@@ -95,6 +95,10 @@ class FakeRobot:
         self.gripper_closed = False
         self.holds_part = False
 
+    def script_grips(self, grip_results):
+        """Replace the scripted feedback of the next grips, e.g. [False, False] for two failed ones."""
+        self._grip_results = list(grip_results)
+
     def press_estop(self):
         self.estop_active = True
         self.reset_required = True  # stays set after the release

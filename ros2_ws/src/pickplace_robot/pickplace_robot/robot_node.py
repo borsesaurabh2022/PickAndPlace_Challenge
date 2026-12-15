@@ -182,6 +182,10 @@ class RobotNode(Node):
             if param.name == "part_present":
                 self.part_present_pub.publish(Bool(data=param.value))
                 self.get_logger().info(f"Input part_present = {param.value}")
+            elif param.name == "grip_results":
+                # a new script for the next grips, e.g. from the RViz panel to test a failed grip
+                self.robot.script_grips(param.value or [])
+                self.get_logger().info(f"Next grips scripted: {list(param.value or [])}")
         return SetParametersResult(successful=True)
 
     def publish_state_cb(self):

@@ -15,12 +15,15 @@ from rclpy.executors import ExternalShutdownException
 from rclpy.executors import MultiThreadedExecutor
 from rclpy.node import Node
 from rclpy.parameter import Parameter
+from rclpy.qos import DurabilityPolicy
+from rclpy.qos import QoSProfile
 
 from pickplace_calibration.calibration import Calibration
 from pickplace_calibration.calibration import pick_target
 from pickplace_calibration.errors import CalibrationError
 from pickplace_msgs.msg import ErrorCodes
 from pickplace_msgs.msg import PickTarget
+from pickplace_msgs.msg import PickTargets
 from pickplace_msgs.srv import DetectParts
 from pickplace_msgs.srv import GetPickTargets
 from pickplace_msgs.srv import PixelToRobot
@@ -54,6 +57,9 @@ class CalibrationNode(Node):
         )
         self.create_service(PixelToRobot, "pixel_to_robot", self.pixel_to_robot_cb)
         self.create_service(GetPickTargets, "get_pick_targets", self.get_pick_targets_cb)
+        # the last result for the views, whoever asked: the cycle or the panel
+        latched = QoSProfile(depth=1, durability=DurabilityPolicy.TRANSIENT_LOCAL)
+        self.targets_pub = self.create_publisher(PickTargets, "pick_targets", latched)
 
     def pixel_to_robot_cb(self, request, response):
         # the request has u, v and angle_deg already in pixels of the calibrated camera
@@ -86,6 +92,7 @@ class CalibrationNode(Node):
             self.get_logger().error(f"get_pick_targets: {error}")
             response.error_code = error.code
             response.message = error.message
+            self.targets_pub.publish(PickTargets(header=response.header))  # no targets now
             return response
 
         response.header.stamp = detected.header.stamp
@@ -109,6 +116,7 @@ class CalibrationNode(Node):
             self.get_logger().warning(str(warning))
             response.message += f", {warning.message.lower()}"
         self.get_logger().info(f"get_pick_targets ({request.method}): {response.message}")
+        self.targets_pub.publish(PickTargets(header=response.header, targets=response.targets))
         return response
 
     def detect_parts(self, method):

@@ -16,6 +16,7 @@ set(msg_files
   "msg/ErrorCodes.msg"
   "msg/DetectedPart.msg"
   "msg/PickTarget.msg"
+  "msg/PickTargets.msg"
   "msg/RobotState.msg"
 )
 
