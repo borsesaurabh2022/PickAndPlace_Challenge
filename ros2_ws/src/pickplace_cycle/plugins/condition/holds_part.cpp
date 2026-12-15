@@ -13,7 +13,8 @@ HoldsPart::HoldsPart(const std::string &name, const BT::NodeConfig &config)
     : BT::ConditionNode(name, config) {}
 
 BT::PortsList HoldsPart::providedPorts() {
-  return {BT::InputPort<bool>("holds_part", "Gripper feedback after closing")};
+  return {BT::InputPort<bool>("holds_part", "Gripper feedback after closing"),
+          BT::InputPort<int>("attempt", 1, "Number of this grip attempt")};
 }
 
 BT::NodeStatus HoldsPart::tick() {
@@ -25,8 +26,14 @@ BT::NodeStatus HoldsPart::tick() {
   if (holds_part.value()) {
     return BT::NodeStatus::SUCCESS;
   }
-  return fail(*this, pickplace_msgs::msg::ErrorCodes::GRIP_FAILED,
-              "No part between the fingers after closing the gripper");
+  const int part_id = config().blackboard->get<int>("part_id");
+  const int attempt = getInput<int>("attempt").value();
+  auto node = config().blackboard->get<rclcpp::Node::SharedPtr>("node");
+  RCLCPP_ERROR(node->get_logger(),
+               "Part %d: no part in the gripper after closing (attempt %d)",
+               part_id, attempt);
+  return setError(*this, pickplace_msgs::msg::ErrorCodes::GRIP_FAILED,
+                  "no part in the gripper after closing");
 }
 
 } // namespace pickplace_cycle

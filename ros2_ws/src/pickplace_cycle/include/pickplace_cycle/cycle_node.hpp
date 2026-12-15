@@ -28,27 +28,32 @@ public:
   /**
    * @brief A constructor for pickplace_cycle::StepLogger
    * @param root Root node of the tree to follow
+   * @param blackboard Blackboard of the tree, for the id of the current part
    * @param logger Where the steps are logged
    */
-  StepLogger(BT::TreeNode *root, const rclcpp::Logger &logger);
+  StepLogger(BT::TreeNode *root, BT::Blackboard::Ptr blackboard,
+             const rclcpp::Logger &logger);
 
   void callback(BT::Duration timestamp, const BT::TreeNode &node,
                 BT::NodeStatus prev_status, BT::NodeStatus status) override;
   void flush() override {}
 
   /**
-   * @brief Forget the step and the count of the last run
+   * @brief Forget the step and the parts of the last run
    */
   void reset();
 
   std::string step();
   unsigned parts_placed();
+  std::vector<int> skipped_parts();
 
 private:
+  BT::Blackboard::Ptr blackboard_;
   rclcpp::Logger logger_;
   std::mutex mutex_;
   std::string step_;
   unsigned parts_placed_ = 0;
+  std::vector<int> skipped_parts_;
 };
 
 /**
@@ -83,6 +88,17 @@ private:
    * @brief Tick the tree until the cycle has finished, in its own thread
    */
   void execute(const std::shared_ptr<GoalHandle> goal_handle);
+
+  /**
+   * @brief Put the parts placed and skipped so far into the result
+   */
+  void fillCounts(RunCycle::Result &result);
+
+  /**
+   * @brief Summary for the result and the log, e.g. "3 parts placed, 1
+   * skipped: part 2 (not gripped)"
+   */
+  static std::string summary(const RunCycle::Result &result);
 
   std::string tree_file_;
   std::vector<std::string> plugins_;

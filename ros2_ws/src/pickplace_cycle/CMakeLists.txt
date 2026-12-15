@@ -28,8 +28,8 @@ set(dependencies
 include_directories(include)
 
 # the steps of the tree, each a plugin that cycle_node loads by name
-set(action_plugins get_pick_targets wait_for_part target_poses move_to gripper)
-set(condition_plugins holds_part)
+set(action_plugins get_pick_targets wait_for_part target_poses move_to gripper raise_alarm)
+set(condition_plugins holds_part last_error_is)
 foreach(plugin ${action_plugins})
   add_library(pickplace_${plugin}_action_bt_node SHARED plugins/action/${plugin}.cpp)
   list(APPEND plugin_libs pickplace_${plugin}_action_bt_node)

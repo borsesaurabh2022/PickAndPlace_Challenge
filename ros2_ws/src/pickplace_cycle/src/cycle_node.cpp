@@ -41,22 +41,27 @@ geometry_msgs::msg::Pose toolDownPose(const std::vector<double> &values) {
 
 } // namespace
 
-StepLogger::StepLogger(BT::TreeNode *root, const rclcpp::Logger &logger)
-    : BT::StatusChangeLogger(root), logger_(logger) {}
+StepLogger::StepLogger(BT::TreeNode *root, BT::Blackboard::Ptr blackboard,
+                       const rclcpp::Logger &logger)
+    : BT::StatusChangeLogger(root), blackboard_(blackboard), logger_(logger) {}
 
 void StepLogger::callback(BT::Duration /*timestamp*/, const BT::TreeNode &node,
                           BT::NodeStatus prev_status, BT::NodeStatus status) {
   std::lock_guard<std::mutex> lock(mutex_);
-  // a step is a leaf of the tree: an action or a condition
-  const bool step = node.type() == BT::NodeType::ACTION ||
-                    node.type() == BT::NodeType::CONDITION;
+  // a step is a leaf of the tree: an action or a condition, but not the
+  // scripts that only keep count
+  const bool step = (node.type() == BT::NodeType::ACTION ||
+                     node.type() == BT::NodeType::CONDITION) &&
+                    node.registrationName() != "Script";
   if (step && prev_status == BT::NodeStatus::IDLE) {
     step_ = node.name();
     RCLCPP_INFO(logger_, "-> %s", step_.c_str());
   }
-  // the tree names the pick and place of one part "PickAndPlacePart"
-  if (node.name() == "PickAndPlacePart" && status == BT::NodeStatus::SUCCESS) {
+  // the tree names the two ways a part can end "Place part" and "Skip part"
+  if (status == BT::NodeStatus::SUCCESS && node.name() == "Place part") {
     ++parts_placed_;
+  } else if (status == BT::NodeStatus::SUCCESS && node.name() == "Skip part") {
+    skipped_parts_.push_back(blackboard_->get<int>("part_id"));
   }
 }
 
@@ -64,6 +69,7 @@ void StepLogger::reset() {
   std::lock_guard<std::mutex> lock(mutex_);
   step_.clear();
   parts_placed_ = 0;
+  skipped_parts_.clear();
 }
 
 std::string StepLogger::step() {
@@ -76,6 +82,11 @@ unsigned StepLogger::parts_placed() {
   return parts_placed_;
 }
 
+std::vector<int> StepLogger::skipped_parts() {
+  std::lock_guard<std::mutex> lock(mutex_);
+  return skipped_parts_;
+}
+
 CycleNode::CycleNode() : rclcpp::Node("cycle_node") {
   tree_file_ = declare_parameter<std::string>("tree_file", "");
   plugins_ = declare_parameter<std::vector<std::string>>(
@@ -84,7 +95,9 @@ CycleNode::CycleNode() : rclcpp::Node("cycle_node") {
        "pickplace_wait_for_part_action_bt_node",
        "pickplace_target_poses_action_bt_node",
        "pickplace_move_to_action_bt_node", "pickplace_gripper_action_bt_node",
-       "pickplace_holds_part_condition_bt_node"});
+       "pickplace_raise_alarm_action_bt_node",
+       "pickplace_holds_part_condition_bt_node",
+       "pickplace_last_error_is_condition_bt_node"});
   home_ = toolDownPose(declare_parameter<std::vector<double>>(
       "home_pose", {0.2, 0.2, 0.25, 0.0}));
   place_ = toolDownPose(declare_parameter<std::vector<double>>(
@@ -121,7 +134,8 @@ void CycleNode::init() {
     factory_.registerFromPlugin(lib_dir + "lib" + plugin + ".so");
   }
   tree_ = factory_.createTreeFromFile(tree_file_, blackboard_);
-  step_logger_ = std::make_unique<StepLogger>(tree_.rootNode(), get_logger());
+  step_logger_ =
+      std::make_unique<StepLogger>(tree_.rootNode(), blackboard_, get_logger());
   groot_publisher_ = std::make_unique<BT::Groot2Publisher>(tree_, groot_port_);
 
   using std::placeholders::_1;
@@ -170,8 +184,8 @@ void CycleNode::execute(const std::shared_ptr<GoalHandle> goal_handle) {
     while (rclcpp::ok() && status == BT::NodeStatus::RUNNING) {
       if (goal_handle->is_canceling()) {
         tree_.haltTree();
-        result->parts_placed = step_logger_->parts_placed();
-        result->message = "Cycle cancelled";
+        fillCounts(*result);
+        result->message = "Cycle cancelled, " + summary(*result);
         RCLCPP_WARN(get_logger(), "%s", result->message.c_str());
         goal_handle->canceled(result);
         running_ = false;
@@ -195,23 +209,46 @@ void CycleNode::execute(const std::shared_ptr<GoalHandle> goal_handle) {
   }
   tree_.haltTree();
 
-  result->parts_placed = step_logger_->parts_placed();
-  if (status == BT::NodeStatus::SUCCESS) {
+  fillCounts(*result);
+  if (status == BT::NodeStatus::SUCCESS && result->skipped_parts.empty()) {
     result->error_code = ErrorCodes::NONE;
-    result->message = std::to_string(result->parts_placed) + " parts placed";
+    result->message = summary(*result);
     RCLCPP_INFO(get_logger(), "Cycle finished: %s", result->message.c_str());
     goal_handle->succeed(result);
+  } else if (status == BT::NodeStatus::SUCCESS) {
+    // every part was handled, but not every part placed: the goal is not met
+    result->error_code = ErrorCodes::GRIP_FAILED;
+    result->message = summary(*result);
+    RCLCPP_ERROR(get_logger(), "Cycle finished with skipped parts: %s",
+                 result->message.c_str());
+    goal_handle->abort(result);
   } else {
     result->error_code = blackboard_->get<uint16_t>("error_code");
-    result->message = blackboard_->get<std::string>("error_message");
-    if (result->message.empty()) {
-      result->message = "Cycle stopped";
-    }
-    RCLCPP_ERROR(get_logger(), "Cycle failed after %u parts placed: %s",
-                 result->parts_placed, result->message.c_str());
+    const auto error = blackboard_->get<std::string>("error_message");
+    result->message =
+        (error.empty() ? "Cycle stopped" : error) + ", " + summary(*result);
+    RCLCPP_ERROR(get_logger(), "Cycle failed: %s", result->message.c_str());
     goal_handle->abort(result);
   }
   running_ = false;
+}
+
+void CycleNode::fillCounts(RunCycle::Result &result) {
+  result.parts_placed = step_logger_->parts_placed();
+  result.skipped_parts = step_logger_->skipped_parts();
+  result.parts_skipped = result.skipped_parts.size();
+}
+
+std::string CycleNode::summary(const RunCycle::Result &result) {
+  std::string text = std::to_string(result.parts_placed) + " parts placed";
+  if (!result.skipped_parts.empty()) {
+    text += ", " + std::to_string(result.parts_skipped) + " skipped: part";
+    for (size_t i = 0; i < result.skipped_parts.size(); ++i) {
+      text += (i == 0 ? " " : ", ") + std::to_string(result.skipped_parts[i]);
+    }
+    text += " (not gripped)";
+  }
+  return text;
 }
 
 } // namespace pickplace_cycle
