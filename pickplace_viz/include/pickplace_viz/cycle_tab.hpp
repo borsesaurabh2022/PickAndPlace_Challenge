@@ -60,6 +60,8 @@ private:
   using GoalHandle = rclcpp_action::ClientGoalHandle<RunCycle>;
 
   void showResult(const GoalHandle::WrappedResult &result);
+  void showStatus(const CycleState &state, bool active);
+  void showRobot(const CycleState &state);
   void fetchPartPresent();
   void styleEStop();
 
@@ -74,14 +76,19 @@ private:
   bool part_present_known_ = false;
   QElapsedTimer estop_clicked_;
 
+  // the result of the last run started here, shown until the next one
+  bool has_result_ = false;
+  rclcpp_action::ResultCode result_code_ = rclcpp_action::ResultCode::UNKNOWN;
+  RunCycle::Result result_;
+  QString notice_; // e.g. a refused run
+  const char *notice_color_ = nullptr;
+
   QLabel *connection_label_;
   QComboBox *method_box_;
   QPushButton *run_button_;
   QPushButton *cancel_button_;
-  QLabel *progress_label_;
-  QLabel *result_label_;
+  QLabel *status_label_;
   QTableWidget *parts_table_;
-  QLabel *tool_label_;
   QLabel *robot_label_;
   QPushButton *estop_button_;
   QPushButton *reset_button_;

@@ -8,7 +8,6 @@
 
 #include "geometry_msgs/msg/transform_stamped.hpp"
 #include "pickplace_msgs/msg/error_codes.hpp"
-#include "pickplace_viz/error_codes.hpp"
 
 namespace pickplace_viz {
 
@@ -230,9 +229,9 @@ void CycleView::statusCallback(const action_msgs::msg::GoalStatusArray &msg) {
 
 void CycleView::alarmCallback(const pickplace_msgs::msg::Alarm &msg) {
   std::lock_guard<std::mutex> lock(mutex_);
-  alarms_.insert(alarms_.begin(),
-                 clockTime(msg.header.stamp) + "  " +
-                     errorText(msg.code, msg.message).toStdString());
+  alarms_.insert(alarms_.begin(), clockTime(msg.header.stamp) + "  " +
+                                      msg.message + " (" +
+                                      std::to_string(msg.code) + ")");
   if (alarms_.size() > kMaxAlarms) {
     alarms_.pop_back();
   }
