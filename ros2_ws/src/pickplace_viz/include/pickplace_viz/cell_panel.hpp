@@ -5,6 +5,7 @@
 
 #include <QTabWidget>
 
+#include "pickplace_viz/calibration_tab.hpp"
 #include "pickplace_viz/perception_tab.hpp"
 #include "rviz_common/config.hpp"
 #include "rviz_common/panel.hpp"
@@ -38,6 +39,7 @@ public:
 private:
   QTabWidget *tabs_;
   PerceptionTab *perception_tab_;
+  CalibrationTab *calibration_tab_;
 };
 
 } // namespace pickplace_viz

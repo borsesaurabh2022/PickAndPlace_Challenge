@@ -7,17 +7,25 @@ endif()
 
 # find dependencies
 find_package(ament_cmake REQUIRED)
+find_package(geometry_msgs REQUIRED)
 find_package(pickplace_msgs REQUIRED)
 find_package(pluginlib REQUIRED)
 find_package(rclcpp REQUIRED)
 find_package(rviz_common REQUIRED)
+find_package(sensor_msgs REQUIRED)
+find_package(tf2_ros REQUIRED)
+find_package(visualization_msgs REQUIRED)
 find_package(Qt5 REQUIRED COMPONENTS Widgets)
 
 set(dependencies
+  geometry_msgs
   pickplace_msgs
   pluginlib
   rclcpp
   rviz_common
+  sensor_msgs
+  tf2_ros
+  visualization_msgs
 )
 
 # Qt's moc reads the headers too, for the signals and slots
@@ -25,8 +33,11 @@ set(CMAKE_AUTOMOC ON)
 
 # the cell panel, loaded by RViz as a plugin
 add_library(${PROJECT_NAME} SHARED
+  src/calibration_tab.cpp
   src/cell_panel.cpp
   src/perception_tab.cpp
+  src/pose_view.cpp
+  include/${PROJECT_NAME}/calibration_tab.hpp
   include/${PROJECT_NAME}/cell_panel.hpp
   include/${PROJECT_NAME}/perception_tab.hpp
 )

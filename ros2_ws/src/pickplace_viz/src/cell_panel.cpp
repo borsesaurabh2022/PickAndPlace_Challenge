@@ -12,7 +12,9 @@ namespace pickplace_viz {
 CellPanel::CellPanel(QWidget *parent) : rviz_common::Panel(parent) {
   tabs_ = new QTabWidget;
   perception_tab_ = new PerceptionTab;
+  calibration_tab_ = new CalibrationTab;
   tabs_->addTab(perception_tab_, "Perception");
+  tabs_->addTab(calibration_tab_, "Calibration");
 
   auto *layout = new QVBoxLayout(this);
   layout->setContentsMargins(0, 0, 0, 0);
@@ -23,6 +25,7 @@ void CellPanel::onInitialize() {
   auto node =
       getDisplayContext()->getRosNodeAbstraction().lock()->get_raw_node();
   perception_tab_->setNode(node);
+  calibration_tab_->setNode(node);
 }
 
 void CellPanel::save(rviz_common::Config config) const {
