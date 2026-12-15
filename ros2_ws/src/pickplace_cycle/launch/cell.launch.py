@@ -44,7 +44,6 @@ def launch_nodes_withconfig(context, *args, **kwargs):
             "device": LaunchConfiguration("device"),
             "image": LaunchConfiguration("image"),
             "method": LaunchConfiguration("method"),
-            "launch_viewer": LaunchConfiguration("launch_viewer"),
         },
     )
     calibration = include("pickplace_calibration", "calibration.launch.py", {"namespace": namespace})
@@ -98,10 +97,6 @@ def generate_launch_description():
         description="Detection method of the annotated stream, until run_cycle asks for the other one",
     )
 
-    declare_launch_viewer_cmd = DeclareLaunchArgument(
-        "launch_viewer", default_value="false", description="Show annotated_image in rqt_image_view"
-    )
-
     declare_grip_results_cmd = DeclareLaunchArgument(
         "grip_results",
         default_value="",
@@ -123,7 +118,6 @@ def generate_launch_description():
     ld.add_action(declare_device_cmd)
     ld.add_action(declare_image_cmd)
     ld.add_action(declare_method_cmd)
-    ld.add_action(declare_launch_viewer_cmd)
     ld.add_action(declare_grip_results_cmd)
     ld.add_action(declare_config_cmd)
 

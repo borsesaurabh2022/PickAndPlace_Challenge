@@ -8,7 +8,9 @@ from launch.actions import DeclareLaunchArgument
 from launch.actions import OpaqueFunction
 from launch.conditions import IfCondition
 from launch.substitutions import LaunchConfiguration
+from launch.substitutions import PathJoinSubstitution
 from launch_ros.actions import Node
+from launch_ros.substitutions import FindPackageShare
 
 
 def find_image(image, data_dir):
@@ -33,14 +35,12 @@ def launch_nodes_withconfig(context, *args, **kwargs):
     # Create the launch configuration variables
     namespace = LaunchConfiguration("namespace")
     config = LaunchConfiguration("config")
-    launch_viewer = LaunchConfiguration("launch_viewer")
+    launch_rviz = LaunchConfiguration("launch_rviz")
     source = LaunchConfiguration("source").perform(context)
     device = LaunchConfiguration("device").perform(context)
     if not device.startswith("/dev/"):
         raise ValueError(f"device must be a device path, e.g. /dev/video0 or /dev/v4l/by-id/... (got '{device}')")
     image_path = find_image(LaunchConfiguration("image").perform(context), os.path.join(package_dir, "data"))
-    prefix = namespace.perform(context).strip("/")
-    annotated_topic = f"/{prefix}/annotated_image" if prefix else "/annotated_image"
 
     # one source for both nodes: the camera reads it, perception names it in the info bar
     camera_node = Node(
@@ -64,16 +64,18 @@ def launch_nodes_withconfig(context, *args, **kwargs):
         parameters=[config, {"source": source, "source_name": source_name, "method": LaunchConfiguration("method")}],
     )
 
-    viewer_node = Node(
-        condition=IfCondition(launch_viewer),
-        package="rqt_image_view",
-        executable="rqt_image_view",
-        name="annotated_image_viewer",
-        arguments=[annotated_topic],
+    # RViz in the same namespace: the panel and the image display use relative names
+    rviz_node = Node(
+        condition=IfCondition(launch_rviz),
+        package="rviz2",
+        executable="rviz2",
+        name="rviz",
+        namespace=namespace,
+        arguments=["-d", PathJoinSubstitution([FindPackageShare("pickplace_viz"), "rviz", "perception.rviz"])],
         output="screen",
     )
 
-    return [camera_node, perception_node, viewer_node]
+    return [camera_node, perception_node, rviz_node]
 
 
 def generate_launch_description():
@@ -115,10 +117,10 @@ def generate_launch_description():
         description="Parameter file of both nodes",
     )
 
-    declare_launch_viewer_cmd = DeclareLaunchArgument(
-        "launch_viewer",
+    declare_launch_rviz_cmd = DeclareLaunchArgument(
+        "launch_rviz",
         default_value="false",
-        description="Show annotated_image in rqt_image_view",
+        description="Open RViz with the cell panel to detect parts and see the annotated image",
     )
 
     # Create the launch description and populate
@@ -131,9 +133,9 @@ def generate_launch_description():
     ld.add_action(declare_image_cmd)
     ld.add_action(declare_method_cmd)
     ld.add_action(declare_config_cmd)
-    ld.add_action(declare_launch_viewer_cmd)
+    ld.add_action(declare_launch_rviz_cmd)
 
-    # Add the actions to launch the camera and perception nodes
+    # Add the actions to launch the camera and perception nodes, and RViz
     ld.add_action(OpaqueFunction(function=launch_nodes_withconfig))
 
     return ld

@@ -1,0 +1,5 @@
+<library path="pickplace_viz">
+  <class name="pickplace_viz/CellPanel" type="pickplace_viz::CellPanel" base_class_type="rviz_common::Panel">
+    <description>Buttons and results to try out the pick-and-place cell: perception, calibration and the cycle.</description>
+  </class>
+</library>
