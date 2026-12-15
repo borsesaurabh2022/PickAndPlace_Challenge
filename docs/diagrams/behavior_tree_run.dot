@@ -1,0 +1,30 @@
+digraph behavior_tree {
+  rankdir=TB; ordering=out; bgcolor=white; pad=0.2; nodesep=0.08; ranksep=0.3; splines=polyline;
+  node [fontname="Helvetica", fontsize=10, shape=box, style="rounded,filled", penwidth=1.1, margin="0.08,0.03"];
+  edge [color="#8a94a3", arrowsize=0.5];
+  n1 [label=<<B>Run or stop</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>Fallback</FONT>>, fillcolor="#e9ecef", color="#6c757d"];
+  n2 [label=<<B>Guarded cycle</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>ReactiveSequence</FONT>>, fillcolor="#e9ecef", color="#6c757d"];
+  n3 [label=<<B>E-stop released?</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>EStopReleased</FONT>>, fillcolor="#d4edda", color="#2e7d32", shape=ellipse, style="filled"];
+  n2 -> n3;
+  n4 [label=<<B>Cycle</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>Sequence</FONT>>, fillcolor="#e9ecef", color="#6c757d"];
+  n5 [label=<<B>Start at home</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>MoveTo · JOINT</FONT>>, fillcolor="#cfe2ff", color="#3b6fb6"];
+  n4 -> n5;
+  n6 [label=<<B>Get pick targets</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>GetPickTargets</FONT>>, fillcolor="#cfe2ff", color="#3b6fb6"];
+  n4 -> n6;
+  n7 [label=<<B>Each part</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>LoopPickTargets</FONT>>, fillcolor="#e8dcf7", color="#7b5ea7"];
+  n8 [label=<<B>PickAndPlacePart</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>Sequence · per part, see below</FONT>>, fillcolor="#e9ecef", color="#6c757d"];
+  n7 -> n8;
+  n4 -> n7;
+  n2 -> n4;
+  n1 -> n2;
+  n9 [label=<<B>Emergency stop</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>Sequence</FONT>>, fillcolor="#e9ecef", color="#6c757d"];
+  n10 [label=<<B>E-stop pressed?</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>LastErrorIs · code 401</FONT>>, fillcolor="#d4edda", color="#2e7d32", shape=ellipse, style="filled"];
+  n9 -> n10;
+  n11 [label=<<B>E-stop alarm</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>RaiseAlarm · code 401</FONT>>, fillcolor="#f8d7da", color="#c62828"];
+  n9 -> n11;
+  n12 [label=<<B>Abort</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>AlwaysFailure</FONT>>, fillcolor="#f8d7da", color="#c62828"];
+  n9 -> n12;
+  n1 -> n9;
+  legend [shape=plaintext, style="", margin=0, label=<<TABLE BORDER='1' COLOR='#dee2e6' CELLBORDER='0' CELLSPACING='2' CELLPADDING='2' STYLE='rounded'><TR><TD COLSPAN='2' ALIGN='LEFT'><B>Legend</B></TD></TR><TR><TD BGCOLOR='#e9ecef' BORDER='1' COLOR='#6c757d' WIDTH='26' HEIGHT='12'></TD><TD ALIGN='LEFT'>control: Sequence, Fallback, ReactiveSequence</TD></TR><TR><TD BGCOLOR='#e8dcf7' BORDER='1' COLOR='#7b5ea7' WIDTH='26' HEIGHT='12'></TD><TD ALIGN='LEFT'>decorator: retry, loop, force failure</TD></TR><TR><TD BGCOLOR='#d4edda' BORDER='1' COLOR='#2e7d32' WIDTH='26' HEIGHT='12'></TD><TD ALIGN='LEFT'>condition</TD></TR><TR><TD BGCOLOR='#cfe2ff' BORDER='1' COLOR='#3b6fb6' WIDTH='26' HEIGHT='12'></TD><TD ALIGN='LEFT'>action: move, gripper, ...</TD></TR><TR><TD BGCOLOR='#f8f9fa' BORDER='1' COLOR='#adb5bd' WIDTH='26' HEIGHT='12'></TD><TD ALIGN='LEFT'>script: counts the grip attempts</TD></TR><TR><TD BGCOLOR='#f8d7da' BORDER='1' COLOR='#c62828' WIDTH='26' HEIGHT='12'></TD><TD ALIGN='LEFT'>alarm or abort</TD></TR></TABLE>>];
+  legend -> n1 [style=invis];
+}

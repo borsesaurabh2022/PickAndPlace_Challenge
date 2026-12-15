@@ -1,0 +1,88 @@
+// Cycle: the behavior tree on top, the robot below on the left, calibration and perception on the right.
+// Positions in points, placed by hand. Render: neato -n2 -Tpng -Gdpi=110 cycle_architecture.dot -o ../images/cycle_architecture.png
+digraph cycle {
+  bgcolor="white";
+  splines=line;
+  outputorder=nodesfirst;
+  node [fontname="Helvetica", fontsize=11, penwidth=1.2];
+  edge [color="#5f6b7a", penwidth=1.1, arrowsize=0.7];
+
+  // package boxes, drawn first so that everything else lies on top
+  node [shape=box, style="rounded,filled", fixedsize=true, label=""];
+  box_cycle [pos="630,474!", width=10.0, height=1.35, fillcolor="#f7faff", color="#9ec5fe"];
+  box_robot [pos="620,240!", width=10.55, height=3.9, fillcolor="#f7faff", color="#9ec5fe"];
+  box_calibration [pos="1140,290!", width=3.35, height=2.35, fillcolor="#fafafa", color="#ced4da", style="rounded,filled,dashed"];
+  box_perception [pos="1140,100!", width=3.35, height=2.2, fillcolor="#fafafa", color="#ced4da", style="rounded,filled,dashed"];
+
+  // package names
+  node [shape=plaintext, style="", fixedsize=false, fontname="Helvetica-Bold", fontsize=12, fontcolor="#2f5d9e"];
+  title_cycle [pos="350,510!", label="pickplace_cycle"];
+  title_robot [pos="370,363!", label="pickplace_robot: robot interface"];
+  title_calibration [pos="1083,363!", label="pickplace_calibration", fontname="Helvetica", fontsize=10, fontcolor="#6c757d"];
+  title_perception [pos="1080,166!", label="pickplace_perception", fontname="Helvetica", fontsize=10, fontcolor="#6c757d"];
+
+  // nodes
+  node [fontname="Helvetica", fontsize=11, fontcolor="black", shape=ellipse, style=filled, width=1.7, height=0.6, fixedsize=true];
+  panel [pos="110,300!", label="RViz cell panel\nrun, E-stop, reset", fillcolor="#e2e3e5", color="#6c757d", width=1.9];
+  views [pos="1130,474!", label="RViz\nalarms, 3D view (TF)", fillcolor="#e2e3e5", color="#6c757d", width=2.2];
+  cycle [pos="640,470!", label="cycle_node\nbehavior tree", fillcolor="#cfe2ff", color="#3b6fb6"];
+  robot [pos="665,190!", label="robot_node\nfake robot", fillcolor="#cfe2ff", color="#3b6fb6"];
+  calibration [pos="1150,230!", label="calibration_node", fillcolor="#f8f9fa", color="#6c757d", style="filled,dashed"];
+  perception [pos="1150,50!", label="perception_node", fillcolor="#f8f9fa", color="#6c757d", style="filled,dashed"];
+
+  // interfaces
+  node [shape=box, width=2.1, height=0.5];
+  run_cycle [pos="410,470!", label="run_cycle  (action)\nmethod -> parts placed, skipped", style="rounded,filled", fillcolor="#d1e7dd", color="#2e7d32", width=2.75];
+  alarm [pos="870,470!", label="alarm  (topic)\npickplace_msgs/Alarm", style=filled, fillcolor="#f1f3f5", color="#adb5bd"];
+
+  move_to [pos="420,320!", label="move_to  (action)\njoint or linear move", style="rounded,filled", fillcolor="#d1e7dd", color="#2e7d32"];
+  gripper [pos="585,320!", label="gripper  (service)\nclose -> part held?", style="rounded,filled", fillcolor="#ffe5b4", color="#d9822b"];
+  part_present [pos="750,320!", label="part_present  (topic)\nstd_msgs/Bool", style=filled, fillcolor="#f1f3f5", color="#adb5bd"];
+  robot_state [pos="920,320!", label="robot_state, TF tool0\npickplace_msgs/RobotState", style=filled, fillcolor="#f1f3f5", color="#adb5bd", width=2.3];
+  estop [pos="330,230!", label="estop  (topic)\nstd_msgs/Bool", style=filled, fillcolor="#f1f3f5", color="#adb5bd"];
+  reset [pos="330,140!", label="reset  (service)\nstd_srvs/Trigger", style="rounded,filled", fillcolor="#ffe5b4", color="#d9822b"];
+
+  targets [pos="1150,320!", label="get_pick_targets  (service)\nmethod -> pick, approach poses", style="rounded,filled", fillcolor="#ffe5b4", color="#d9822b", width=2.8];
+  detect [pos="1150,130!", label="detect_parts  (service)\nmethod -> parts (u, v, angle)", style="rounded,filled", fillcolor="#ffe5b4", color="#d9822b", width=2.8];
+
+  // the run
+  panel -> run_cycle [style=dashed];
+  run_cycle -> cycle [dir=none, style=dashed];
+  cycle -> alarm;
+  alarm -> views;
+
+  // the tree drives the robot, the robot reports back
+  cycle -> move_to [style=dashed];
+  cycle -> gripper [style=dashed];
+  move_to -> robot [dir=none, style=dashed];
+  gripper -> robot [dir=none, style=dashed];
+  robot -> part_present;
+  part_present -> cycle;
+  robot -> robot_state;
+  robot_state -> cycle;
+
+  // the operator's safety inputs
+  panel -> estop;
+  estop -> robot;
+  panel -> reset [style=dashed];
+  reset -> robot [dir=none, style=dashed];
+
+  // the tree asks for the parts: calibration, which asks the perception
+  cycle -> targets [style=dashed];
+  targets -> calibration [dir=none, style=dashed];
+  calibration -> detect [style=dashed];
+  detect -> perception [dir=none, style=dashed];
+
+  legend [pos="110,510!", shape=plaintext, style="", fixedsize=false, width=0, height=0, fontsize=10, label=<
+    <TABLE BORDER="1" COLOR="#dee2e6" CELLBORDER="0" CELLSPACING="2" CELLPADDING="2" STYLE="rounded">
+      <TR><TD COLSPAN="2" ALIGN="LEFT"><B>Legend</B></TD></TR>
+      <TR><TD BGCOLOR="#cfe2ff" BORDER="1" COLOR="#3b6fb6" WIDTH="30" HEIGHT="14"></TD><TD ALIGN="LEFT">node</TD></TR>
+      <TR><TD BGCOLOR="#f8f9fa" BORDER="1" COLOR="#6c757d" WIDTH="30" HEIGHT="14"></TD><TD ALIGN="LEFT">node of another part</TD></TR>
+      <TR><TD BGCOLOR="#f1f3f5" BORDER="1" COLOR="#adb5bd" WIDTH="30" HEIGHT="14"></TD><TD ALIGN="LEFT">topic</TD></TR>
+      <TR><TD BGCOLOR="#ffe5b4" BORDER="1" COLOR="#d9822b" WIDTH="30" HEIGHT="14"></TD><TD ALIGN="LEFT">service</TD></TR>
+      <TR><TD BGCOLOR="#d1e7dd" BORDER="1" COLOR="#2e7d32" WIDTH="30" HEIGHT="14"></TD><TD ALIGN="LEFT">action</TD></TR>
+      <TR><TD ALIGN="CENTER">——&gt;</TD><TD ALIGN="LEFT">topic data</TD></TR>
+      <TR><TD ALIGN="CENTER">- - &gt;</TD><TD ALIGN="LEFT">service or action call</TD></TR>
+      <TR><TD ALIGN="CENTER">- - -</TD><TD ALIGN="LEFT">provides it</TD></TR>
+    </TABLE>>];
+}

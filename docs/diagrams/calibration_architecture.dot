@@ -1,0 +1,54 @@
+// Calibration: nodes, topics and services. Render: dot -Tpng -Gdpi=110 calibration_architecture.dot -o ../images/calibration_architecture.png
+digraph calibration {
+  rankdir=LR;
+  bgcolor="white";
+  pad=0.2;
+  nodesep=0.45;
+  ranksep=0.6;
+  node [fontname="Helvetica", fontsize=12];
+  edge [fontname="Helvetica", fontsize=10, color="#555555"];
+
+  subgraph cluster_package {
+    label="pickplace_calibration"; fontname="Helvetica"; fontsize=12; fontcolor="#3b6fb6";
+    style="rounded,dashed"; color="#9ec5fe";
+    calibration [label="calibration_node\naffine fit to the 4 calibration points", shape=ellipse, style=filled, fillcolor="#cfe2ff", color="#3b6fb6"];
+  }
+
+  // other parts
+  perception [label="perception_node\n(Perception)", shape=ellipse, style="filled,dashed", fillcolor="#f8f9fa", color="#6c757d"];
+  rviz [label="RViz\ncell panel", shape=ellipse, style=filled, fillcolor="#e2e3e5", color="#6c757d"];
+  cycle [label="cycle_node\n(Pick and place cycle)", shape=ellipse, style="filled,dashed", fillcolor="#f8f9fa", color="#6c757d"];
+
+  // services
+  detect [label="detect_parts\nmethod -> parts (u, v, angle)", shape=box, style="rounded,filled", fillcolor="#ffe5b4", color="#d9822b"];
+  pixel [label="pixel_to_robot\n(u, v, angle) -> pick, approach", shape=box, style="rounded,filled", fillcolor="#ffe5b4", color="#d9822b"];
+  targets [label="get_pick_targets\nmethod -> pick and approach\npose of every part", shape=box, style="rounded,filled", fillcolor="#ffe5b4", color="#d9822b"];
+
+  // topic
+  pick_targets [label="pick_targets\npickplace_msgs/PickTargets", shape=box, style=filled, fillcolor="#f1f3f5", color="#adb5bd"];
+
+  perception -> detect [dir=none, style=dashed];
+  detect -> calibration [dir=back, style=dashed];
+  calibration -> pixel [dir=none, style=dashed];
+  calibration -> targets [dir=none, style=dashed];
+  calibration -> pick_targets;
+  pixel -> rviz [dir=back, style=dashed];
+  targets -> rviz [dir=back, style=dashed];
+  targets -> cycle [dir=back, style=dashed];
+  pick_targets -> rviz;
+
+  legend [shape=plaintext, fontsize=10, label=<
+    <TABLE BORDER="1" COLOR="#dee2e6" CELLBORDER="0" CELLSPACING="3" CELLPADDING="3" STYLE="rounded">
+      <TR><TD COLSPAN="2" ALIGN="LEFT"><B>Legend</B></TD></TR>
+      <TR><TD BGCOLOR="#cfe2ff" BORDER="1" COLOR="#3b6fb6" WIDTH="34" HEIGHT="16"></TD><TD ALIGN="LEFT">node of this package</TD></TR>
+      <TR><TD BGCOLOR="#f8f9fa" BORDER="1" COLOR="#6c757d" WIDTH="34" HEIGHT="16"></TD><TD ALIGN="LEFT">node of another part</TD></TR>
+      <TR><TD BGCOLOR="#f1f3f5" BORDER="1" COLOR="#adb5bd" WIDTH="34" HEIGHT="16"></TD><TD ALIGN="LEFT">topic</TD></TR>
+      <TR><TD BGCOLOR="#ffe5b4" BORDER="1" COLOR="#d9822b" WIDTH="34" HEIGHT="16"></TD><TD ALIGN="LEFT">service</TD></TR>
+      <TR><TD ALIGN="CENTER">——&gt;</TD><TD ALIGN="LEFT">topic data</TD></TR>
+      <TR><TD ALIGN="CENTER">- - &gt;</TD><TD ALIGN="LEFT">service call</TD></TR>
+      <TR><TD ALIGN="CENTER">- - -</TD><TD ALIGN="LEFT">provides the service</TD></TR>
+    </TABLE>>];
+
+  // legend on the left, the diagram on its right
+  legend -> perception [style=invis];
+}

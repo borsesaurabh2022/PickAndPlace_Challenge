@@ -1,0 +1,49 @@
+// Perception: nodes, topics and services. Render: dot -Tpng -Gdpi=110 perception_architecture.dot -o ../images/perception_architecture.png
+digraph perception {
+  rankdir=LR;
+  bgcolor="white";
+  pad=0.2;
+  nodesep=0.45;
+  ranksep=0.6;
+  node [fontname="Helvetica", fontsize=12];
+  edge [fontname="Helvetica", fontsize=10, color="#555555"];
+
+  subgraph cluster_package {
+    label="pickplace_perception"; fontname="Helvetica"; fontsize=12; fontcolor="#3b6fb6";
+    style="rounded,dashed"; color="#9ec5fe";
+    camera [label="camera_node\nwebcam or saved image", shape=ellipse, style=filled, fillcolor="#cfe2ff", color="#3b6fb6"];
+    image_raw [label="image_raw\nsensor_msgs/Image", shape=box, style=filled, fillcolor="#f1f3f5", color="#adb5bd"];
+    perception [label="perception_node\nthreshold (binary) or edges (Canny)", shape=ellipse, style=filled, fillcolor="#cfe2ff", color="#3b6fb6"];
+  }
+
+  // other parts
+  rviz [label="RViz\ncell panel, Image display", shape=ellipse, style=filled, fillcolor="#e2e3e5", color="#6c757d"];
+  calibration [label="calibration_node\n(Calibration)", shape=ellipse, style="filled,dashed", fillcolor="#f8f9fa", color="#6c757d"];
+
+  // topics
+  annotated [label="annotated_image\nsensor_msgs/Image", shape=box, style=filled, fillcolor="#f1f3f5", color="#adb5bd"];
+
+  // service
+  detect [label="detect_parts\nmethod -> parts (u, v, angle)", shape=box, style="rounded,filled", fillcolor="#ffe5b4", color="#d9822b"];
+
+  camera -> image_raw -> perception;
+  perception -> annotated -> rviz;
+  perception -> detect [dir=none, style=dashed];
+  detect -> rviz [dir=back, style=dashed];
+  detect -> calibration [dir=back, style=dashed];
+
+  legend [shape=plaintext, fontsize=10, label=<
+    <TABLE BORDER="1" COLOR="#dee2e6" CELLBORDER="0" CELLSPACING="3" CELLPADDING="3" STYLE="rounded">
+      <TR><TD COLSPAN="2" ALIGN="LEFT"><B>Legend</B></TD></TR>
+      <TR><TD BGCOLOR="#cfe2ff" BORDER="1" COLOR="#3b6fb6" WIDTH="34" HEIGHT="16"></TD><TD ALIGN="LEFT">node of this package</TD></TR>
+      <TR><TD BGCOLOR="#f8f9fa" BORDER="1" COLOR="#6c757d" WIDTH="34" HEIGHT="16"></TD><TD ALIGN="LEFT">node of another part</TD></TR>
+      <TR><TD BGCOLOR="#f1f3f5" BORDER="1" COLOR="#adb5bd" WIDTH="34" HEIGHT="16"></TD><TD ALIGN="LEFT">topic</TD></TR>
+      <TR><TD BGCOLOR="#ffe5b4" BORDER="1" COLOR="#d9822b" WIDTH="34" HEIGHT="16"></TD><TD ALIGN="LEFT">service</TD></TR>
+      <TR><TD ALIGN="CENTER">——&gt;</TD><TD ALIGN="LEFT">topic data</TD></TR>
+      <TR><TD ALIGN="CENTER">- - &gt;</TD><TD ALIGN="LEFT">service call</TD></TR>
+      <TR><TD ALIGN="CENTER">- - -</TD><TD ALIGN="LEFT">provides the service</TD></TR>
+    </TABLE>>];
+
+  // legend on the left, the diagram on its right
+  legend -> camera [style=invis];
+}
