@@ -1,5 +1,5 @@
 # Licensed under MIT. See LICENSE file. Copyright Saurabh Borse.
-"""Draw the bounding box and label of each detected part, with a one-line info bar below the image.
+"""Draw the bounding box, centre and tag of each detected part, with a one-line info bar below the image.
 
 Boxes green, status green (OK) or yellow (warning) as in IEC 60073.
 """
@@ -9,6 +9,7 @@ import numpy as np
 
 # BGR colours
 GREEN = (0, 200, 0)
+BOX = (0, 140, 0)  # darker green, white text on it stays readable
 YELLOW = (0, 215, 255)
 WHITE = (255, 255, 255)
 BAR = (30, 30, 30)
@@ -17,17 +18,21 @@ FONT = cv2.FONT_HERSHEY_SIMPLEX
 
 
 def annotate(image, detections, info=""):
-    """Return a copy of the image with the parts, their labels and the info bar drawn on it."""
+    """Return a copy of the image with the parts, their tags and the info bar drawn on it."""
     out = image.copy()
     s = max(image.shape[:2]) / 640  # sizes are tuned for 640 px wide images and scaled from there
-    thick = max(1, round(s))
+    thick = max(2, round(2 * s))
 
     for d in detections:
         corners = np.round(np.array(d.corners)).astype(np.int32)
-        cv2.polylines(out, [corners], True, GREEN, thick, cv2.LINE_AA)
-    taken = [_bounds(d.corners) for d in detections]
-    for d in detections:
-        taken.append(_draw_label(out, d, s, taken))
+        cv2.polylines(out, [corners], True, BOX, thick, cv2.LINE_AA)
+        centre, radius = (round(d.u), round(d.v)), max(3, round(3 * s))
+        cv2.circle(out, centre, radius + max(1, round(s)), WHITE, cv2.FILLED, cv2.LINE_AA)  # visible on dark parts
+        cv2.circle(out, centre, radius, BOX, cv2.FILLED, cv2.LINE_AA)
+    boxes = [_bounds(d.corners) for d in detections]
+    tags = []
+    for i, d in enumerate(detections):
+        tags.append(_draw_tag(out, d, s, boxes[:i] + boxes[i + 1:] + tags))
 
     # info in white, only the status in green or yellow
     status, colour = detection_status(len(detections))
@@ -50,42 +55,61 @@ def detection_status(found):
     return f"Status: OK, {found} part{'s' if found != 1 else ''} detected", GREEN
 
 
-def _draw_label(img, d, s, taken):
-    """Draw the label of one part and return the rectangle it covers."""
-    lines = [f"u = {d.u:.1f} px", f"v = {d.v:.1f} px", f"angle = {d.angle_deg:.1f} deg"]
-    font_scale, text_thick = 0.33 * s, max(1, round(s))
-    sizes = [cv2.getTextSize(text, FONT, font_scale, text_thick)[0] for text in lines]
-    pad = round(3 * s)
-    line_h = max(h for _, h in sizes) + pad
-    box_w = max(w for w, _ in sizes) + 2 * pad
-    box_h = line_h * len(lines) + pad
+def _draw_tag(img, d, s, taken):
+    """Draw the tag of one part, e.g. "P1 (170, 140) 30.0 deg", along an edge of its box.
 
-    # Below the part, centred. If that covers a part or another label, or runs off the image,
-    # try above, right and left, and keep the spot that covers the least.
-    x0, y0, x1, y1 = _bounds(d.corners)
-    gap = round(5 * s)
+    Return the rectangle the tag covers.
+    """
+    text = f"P{d.part_id} ({d.u:.0f}, {d.v:.0f}) {d.angle_deg:.1f} deg"
+    font_scale, text_thick = 0.28 * s, max(1, round(s))
+    (text_w, text_h), _ = cv2.getTextSize(text, FONT, font_scale, text_thick)
+    pad = max(2, round(2 * s))
+    tag_w, tag_h = text_w + 2 * pad, text_h + 2 * pad
+    tag = np.full((tag_h, tag_w, 3), BOX, np.uint8)
+    cv2.putText(tag, text, (pad, pad + text_h), FONT, font_scale, WHITE, text_thick, cv2.LINE_AA)
+
+    # The two box edges closest to horizontal, so the text tilts 45 deg at most: the upper and the lower one,
+    # each from its left end to its right end.
+    corners = np.array(d.corners)
+    edges = [(corners[i], corners[(i + 1) % 4]) for i in range(4)]
+    flat = sorted(edges, key=lambda e: abs(e[1][1] - e[0][1]) / (abs(e[1][0] - e[0][0]) + 1e-6))[:2]
+    top, bottom = sorted((sorted(e, key=lambda p: p[0]) for e in flat), key=lambda e: e[0][1] + e[1][1])
+    along = (top[1] - top[0]) / max(np.linalg.norm(top[1] - top[0]), 1e-6)
+    down = np.array([-along[1], along[0]])
+
+    # On the top edge from its left end. If that covers a part or another tag, or runs off the image,
+    # try it from the right end, then under the bottom edge, and keep the spot that covers the least.
     candidates = [
-        (d.u - box_w / 2, y1 + gap),
-        (d.u - box_w / 2, y0 - gap - box_h),
-        (x1 + gap, d.v - box_h / 2),
-        (x0 - gap - box_w, d.v - box_h / 2),
+        top[0] - tag_h * down,
+        top[1] - tag_w * along - tag_h * down,
+        bottom[0],
+        bottom[1] - tag_w * along,
     ]
     img_h, img_w = img.shape[:2]
     best = None
-    for x, y in candidates:
-        x = int(min(max(x, 0), img_w - box_w))
-        y = int(min(max(y, 0), img_h - box_h))
-        rect = (x, y, x + box_w, y + box_h)
-        covered = sum(_overlap(rect, other) for other in taken)
+    for origin in candidates:
+        outline = [origin + x * along + y * down for x, y in ((0, 0), (tag_w, 0), (tag_w, tag_h), (0, tag_h))]
+        rect = _bounds(outline)
+        off_image = (rect[2] - rect[0]) * (rect[3] - rect[1]) - _overlap(rect, (0, 0, img_w, img_h))
+        covered = off_image + sum(_overlap(rect, other) for other in taken)
         if best is None or covered < best[0]:
-            best = (covered, rect)
-    x, y, _, _ = best[1]
+            best = (covered, origin, rect)
+    _, origin, rect = best
+    shift = np.array([max(0.0, -rect[0]) - max(0.0, rect[2] - img_w), max(0.0, -rect[1]) - max(0.0, rect[3] - img_h)])
+    origin, rect = origin + shift, (rect[0] + shift[0], rect[1] + shift[1], rect[2] + shift[0], rect[3] + shift[1])
 
-    box = img[y:y + box_h, x:x + box_w]
-    box[:] = (box * 0.3).astype(np.uint8)  # translucent black
-    for i, text in enumerate(lines):
-        cv2.putText(img, text, (x + pad, y + (i + 1) * line_h), FONT, font_scale, WHITE, text_thick, cv2.LINE_AA)
-    return best[1]
+    # paste the tag turned along the edge, into the part of the image it covers
+    x0, y0 = max(0, int(rect[0])), max(0, int(rect[1]))
+    x1, y1 = min(img_w, int(np.ceil(rect[2])) + 1), min(img_h, int(np.ceil(rect[3])) + 1)
+    if x1 <= x0 or y1 <= y0:
+        return rect
+    to_image = np.array([[along[0], down[0], origin[0] - x0], [along[1], down[1], origin[1] - y0]])
+    patch = cv2.warpAffine(tag, to_image, (x1 - x0, y1 - y0))
+    alpha = cv2.warpAffine(np.full((tag_h, tag_w), 255, np.uint8), to_image, (x1 - x0, y1 - y0))
+    alpha = alpha[..., None] / 255.0
+    roi = img[y0:y1, x0:x1]
+    roi[:] = (roi * (1.0 - alpha) + patch * alpha).astype(np.uint8)
+    return rect
 
 
 def _add_info_bar(img, pieces, s):

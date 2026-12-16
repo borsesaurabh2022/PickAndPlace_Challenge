@@ -17,8 +17,8 @@
     annotated_max_width: 1024   # px, larger annotated images are scaled down: best-effort viewers lose them
 
     detection:
-      saturation_margin: 30     # threshold: how much more colourful than the paper a part must be
+      chroma_margin: 25         # threshold: how much more colourful (Lab chroma) than the paper a part must be
       darkness_margin: 80       # threshold: how much darker than the paper a part must be
-      canny_low: 20             # edges: Canny hysteresis limits
-      canny_high: 60
+      canny_low: 35             # edges: Canny hysteresis limits, high enough to ignore soft shadow outlines
+      canny_high: 125
       min_area_fraction: 0.005  # smaller blobs are noise or printed details

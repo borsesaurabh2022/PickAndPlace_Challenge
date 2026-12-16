@@ -8,6 +8,7 @@ import math
 from pathlib import Path
 
 import cv2
+import numpy as np
 import pytest
 
 from pickplace_perception.detection import detect_parts, DetectorConfig
@@ -67,3 +68,18 @@ def test_detection_accuracy(scene, method):
         remaining.remove(found)
 
     assert not remaining, f"unexpected parts at {[(p.u, p.v) for p in remaining]}"
+
+
+@pytest.mark.parametrize("method", ["threshold", "edges"])
+def test_round_part(method):
+    """A disc is found with angle 0; two parts touching in an L-shape are not taken for one part."""
+    image = np.full((480, 640, 3), 235, np.uint8)
+    cv2.circle(image, (200, 240), 50, (40, 40, 160), cv2.FILLED, cv2.LINE_AA)
+    cv2.rectangle(image, (400, 160), (500, 200), (30, 30, 30), cv2.FILLED)
+    cv2.rectangle(image, (400, 200), (440, 300), (30, 30, 30), cv2.FILLED)
+
+    parts = detect_parts(image, DetectorConfig(method=method))
+
+    assert len(parts) == 1
+    assert math.dist((parts[0].u, parts[0].v), (200, 240)) <= CENTRE_TOLERANCE_PX
+    assert parts[0].angle_deg == 0.0

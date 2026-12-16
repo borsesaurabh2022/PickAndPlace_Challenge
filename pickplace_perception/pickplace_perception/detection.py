@@ -1,8 +1,8 @@
 # Licensed under MIT. See LICENSE file. Copyright Saurabh Borse.
-"""Find rectangular parts lying on white paper: centre in pixels and angle of the long side.
+"""Find rectangular and round parts lying on white paper: centre in pixels and angle of the long side.
 
 Angles are in degrees within (-90, 90], measured from the image u-axis. The v-axis points down,
-so a positive angle means clockwise on screen.
+so a positive angle means clockwise on screen. A round part has no long side and gets angle 0.
 """
 
 from dataclasses import dataclass
@@ -21,14 +21,14 @@ METHODS = ("threshold", "edges")
 class DetectorConfig:
     method: str = "threshold"
 
-    # threshold method: how far a pixel must stand out from the paper. Colour and darkness have
-    # separate limits, so a soft grey shadow is ignored while a pastel part is still found.
-    saturation_margin: int = 30
+    # threshold method: how far a pixel must stand out from the paper. Colour (Lab chroma) and darkness have
+    # separate limits, so a soft or slightly tinted shadow is ignored while a pastel part is still found.
+    chroma_margin: int = 25
     darkness_margin: int = 80
 
-    # edges method: Canny hysteresis limits
-    canny_low: int = 20
-    canny_high: int = 60
+    # edges method: Canny hysteresis limits, high enough to ignore the soft outline of a shadow
+    canny_low: int = 35
+    canny_high: int = 125
 
     # sizes are fractions of the image, so the same values work at any resolution
     blur_fraction: float = 0.01
@@ -36,8 +36,11 @@ class DetectorConfig:
     max_area_fraction: float = 0.25
     border_margin_fraction: float = 0.005
 
-    # blob area / rotated box area; two touching parts score lower
-    min_rectangularity: float = 0.8
+    # blob area / convex hull area; two touching parts leave a notch and score lower (an L-shape 0.73)
+    min_solidity: float = 0.8
+
+    # round: the part fills most of its smallest enclosing circle (a disc 1.0, a square 0.64)
+    round_min_fill: float = 0.85
 
     def __post_init__(self):
         if self.method not in METHODS:
@@ -71,8 +74,8 @@ def detect_parts(image, config=DetectorConfig()):
         box = _part_box(contour, width, height, config)
         if box is not None:
             boxes.append(box)
-    boxes.sort(key=lambda box: (box[0][1], box[0][0]))
-    return [_to_detection(i + 1, box) for i, box in enumerate(boxes)]
+    boxes.sort(key=lambda box: (box[0][0][1], box[0][0][0]))
+    return [_to_detection(i + 1, box, is_round) for i, (box, is_round) in enumerate(boxes)]
 
 
 def foreground_mask(image, config=DetectorConfig()):
@@ -92,12 +95,14 @@ def normalize_angle(angle_deg):
 
 
 def _threshold_mask(image, config, k):
-    hsv = cv2.cvtColor(image, cv2.COLOR_BGR2HSV)
-    saturation = cv2.GaussianBlur(hsv[:, :, 1], (k, k), 0)
-    darkness = cv2.GaussianBlur(255 - hsv[:, :, 2], (k, k), 0)
+    blurred = cv2.GaussianBlur(image, (k, k), 0)
+    lab = cv2.cvtColor(blurred, cv2.COLOR_BGR2LAB).astype(np.float32)
+    darkness = 255 - cv2.cvtColor(blurred, cv2.COLOR_BGR2HSV)[:, :, 2]
 
     # The paper covers most of the image, so the median pixel tells what paper looks like.
-    coloured = saturation > np.median(saturation) + config.saturation_margin
+    # Chroma, unlike HSV saturation, does not grow in dark areas such as shadows.
+    paper_a, paper_b = np.median(lab[:, :, 1]), np.median(lab[:, :, 2])
+    coloured = np.hypot(lab[:, :, 1] - paper_a, lab[:, :, 2] - paper_b) > config.chroma_margin
     dark = darkness > np.median(darkness) + config.darkness_margin
     mask = (coloured | dark).astype(np.uint8) * 255
 
@@ -125,7 +130,7 @@ def _edge_mask(image, config, k):
 
 
 def _part_box(contour, width, height, config):
-    """Rotated box of the contour if it looks like a single whole part, else None."""
+    """Rotated box of the contour and whether the part is round, if it looks like a single whole part, else None."""
     image_area = width * height
     area = cv2.contourArea(contour)
     if not config.min_area_fraction * image_area <= area <= config.max_area_fraction * image_area:
@@ -136,13 +141,20 @@ def _part_box(contour, width, height, config):
     if x <= margin or y <= margin or x + w >= width - margin or y + h >= height - margin:
         return None  # cut off by the image border
 
+    if area < config.min_solidity * cv2.contourArea(cv2.convexHull(contour)):
+        return None  # not one convex part, e.g. two touching parts
+
     box = cv2.minAreaRect(contour)
-    if area / (box[1][0] * box[1][1]) < config.min_rectangularity:
-        return None  # not one rectangle, e.g. two touching parts
-    return box
+    centre, (w, h), _ = box
+    _, radius = cv2.minEnclosingCircle(contour)
+    is_round = area >= config.round_min_fill * math.pi * radius**2
+    if is_round:
+        size = (w + h) / 2.0
+        box = (centre, (size, size), 0.0)  # upright: the angle of a round part is arbitrary
+    return box, is_round
 
 
-def _to_detection(part_id, box):
+def _to_detection(part_id, box, is_round=False):
     corners = cv2.boxPoints(box)
     long_side = corners[1] - corners[0]
     short_side = corners[2] - corners[1]
@@ -151,7 +163,7 @@ def _to_detection(part_id, box):
 
     # OpenCV changed the angle convention of minAreaRect between versions,
     # so the angle is taken from the long side instead.
-    angle = normalize_angle(math.degrees(math.atan2(long_side[1], long_side[0])))
+    angle = 0.0 if is_round else normalize_angle(math.degrees(math.atan2(long_side[1], long_side[0])))
     return Detection(
         part_id=part_id,
         u=float(box[0][0]),
