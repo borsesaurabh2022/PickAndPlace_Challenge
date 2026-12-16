@@ -1,0 +1,16 @@
+#goal definition
+string method                # detection method: "threshold" or "edges"
+---
+#result definition
+uint32 parts_placed
+uint32 parts_skipped
+int32[] skipped_parts        # ids of the parts skipped, e.g. not gripped after 3 attempts
+# status SUCCEEDED, error_code NONE: every part placed
+# status ABORTED, error_code GRIP_FAILED: every part handled, but the skipped_parts were not placed
+# status ABORTED, any other error_code: the job stopped at that error
+uint16 error_code            # one of pickplace_msgs/ErrorCodes
+string message
+---
+#feedback definition
+int32 part_id                # part being handled, 0 before the first one
+string step                  # tree step running now, e.g. "Descend"

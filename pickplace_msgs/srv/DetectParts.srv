@@ -1,0 +1,10 @@
+#request definition
+string method            # "threshold" or "edges", also used for the annotated stream from then on
+---
+#response definition
+std_msgs/Header header   # camera frame and stamp of the image the parts were found in
+uint32 image_width       # px, size of that image: u and v refer to it
+uint32 image_height
+pickplace_msgs/DetectedPart[] parts
+uint16 error_code        # one of pickplace_msgs/ErrorCodes
+string message

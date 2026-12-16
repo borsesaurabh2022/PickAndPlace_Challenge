@@ -1,0 +1,14 @@
+### robot config file ###
+# grip_results is a launch argument, see robot.launch.py
+
+/**/robot_node:
+  ros__parameters:
+    base_frame: base_link
+    tool_frame: tool0
+    start_pose: [0.200, 0.200, 0.250, 0.0]   # x, y, z in m, yaw in deg: the home pose, tool pointing down
+    reach_m: [0.12, 0.45]              # the tool reaches this far from the base, in x/y
+    table_z_m: 0.0                     # nothing below the table
+    joint_speed: 0.25                  # m/s, fast moves through free space
+    linear_speed: 0.05                 # m/s, straight moves near the table
+    state_rate: 20.0                   # Hz, robot_state, TF and move feedback
+    part_present: true                 # the part-present input, change it with ros2 param set

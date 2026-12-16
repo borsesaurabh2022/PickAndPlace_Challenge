@@ -1,0 +1,11 @@
+#request definition
+float64 u                # px, in the calibrated 640 x 480 camera image
+float64 v
+float64 angle_deg        # long side vs. the u-axis, positive = clockwise on screen
+---
+#response definition
+geometry_msgs/Pose pick  # robot base frame (m), tool pointing straight down
+geometry_msgs/Pose approach
+bool in_calibrated_area
+uint16 error_code        # one of pickplace_msgs/ErrorCodes
+string message

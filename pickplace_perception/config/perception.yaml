@@ -1,0 +1,24 @@
+### perception config file ###
+# source, device, image and method are launch arguments, see perception.launch.py
+
+/**/camera_node:
+  ros__parameters:
+    attempts: 3                # quick attempts before the source counts as unavailable
+    retry_delay: 1.0            # s, between the quick attempts
+    reconnect_delay: 5.0        # s, between later attempts
+    exit_on_failure: false      # true: exit instead of retrying, e.g. to let the launch file restart the node
+    warmup_frames: 5            # dropped after opening the webcam while auto-exposure settles
+    publish_rate: 5.0           # Hz, webcam frames (a saved image is published once)
+    frame_id: camera_optical_frame
+
+/**/perception_node:
+  ros__parameters:
+    max_image_age: 2.0          # s, an older webcam frame means the camera stopped: detect_parts gives NO_IMAGE
+    annotated_max_width: 1024   # px, larger annotated images are scaled down: best-effort viewers lose them
+
+    detection:
+      chroma_margin: 25         # threshold: how much more colourful (Lab chroma) than the paper a part must be
+      darkness_margin: 80       # threshold: how much darker than the paper a part must be
+      canny_low: 35             # edges: Canny hysteresis limits, high enough to ignore soft shadow outlines
+      canny_high: 125
+      min_area_fraction: 0.005  # smaller blobs are noise or printed details
