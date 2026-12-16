@@ -48,17 +48,13 @@ digraph behavior_tree {
   n20 -> n24;
   n25 [label=<<B>Retreat</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>MoveTo · LINEAR</FONT>>, fillcolor="#cfe2ff", color="#3b6fb6"];
   n20 -> n25;
-  n26 [label=<<B>Home</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>MoveTo · JOINT</FONT>>, fillcolor="#cfe2ff", color="#3b6fb6"];
-  n20 -> n26;
   n7 -> n20;
   n6 -> n7;
-  n27 [label=<<B>Skip part</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>Sequence</FONT>>, fillcolor="#e9ecef", color="#6c757d"];
-  n28 [label=<<B>Grip failed?</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>LastErrorIs · code 502</FONT>>, fillcolor="#d4edda", color="#2e7d32", shape=ellipse, style="filled"];
-  n27 -> n28;
-  n29 [label=<<B>Home after skip</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>MoveTo · JOINT</FONT>>, fillcolor="#cfe2ff", color="#3b6fb6"];
-  n27 -> n29;
-  n30 [label=<<B>Alarm</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>RaiseAlarm · code 502</FONT>>, fillcolor="#f8d7da", color="#c62828"];
-  n27 -> n30;
-  n6 -> n27;
+  n26 [label=<<B>Skip part</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>Sequence</FONT>>, fillcolor="#e9ecef", color="#6c757d"];
+  n27 [label=<<B>Grip failed?</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>LastErrorIs · code 502</FONT>>, fillcolor="#d4edda", color="#2e7d32", shape=ellipse, style="filled"];
+  n26 -> n27;
+  n28 [label=<<B>Alarm</B><BR/><FONT POINT-SIZE='8' COLOR='#555555'>RaiseAlarm · code 502</FONT>>, fillcolor="#f8d7da", color="#c62828"];
+  n26 -> n28;
+  n6 -> n26;
   n1 -> n6;
 }

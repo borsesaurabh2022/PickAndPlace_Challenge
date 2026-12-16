@@ -2,6 +2,7 @@
 <!-- Licensed under MIT. See LICENSE file. Copyright Saurabh Borse. -->
 <!--
   Pick every part perception finds and place it, one cycle per part.
+  One detection per run: the robot starts and ends at home, between parts it goes straight to the next one.
   An emergency stop aborts the cycle at any step, with an alarm; the next run needs the robot's /reset.
   A failed grip is tried 3 times in total; then the part is skipped with an alarm and the job goes on.
   Any other failure stops the job.
@@ -50,18 +51,17 @@
                     <MoveTo name="Lower" pose="{place}" motion="LINEAR"/>
                     <Gripper name="Release" close="false"/>
                     <MoveTo name="Retreat" pose="{place_above}" motion="LINEAR"/>
-                    <MoveTo name="Home" pose="{home}" motion="JOINT"/>
                   </Sequence>
                 </Sequence>
                 <!-- only a failed grip skips the part, any other error stops the job -->
                 <Sequence name="Skip part">
                   <LastErrorIs name="Grip failed?" code="502"/>  <!-- GRIP_FAILED -->
-                  <MoveTo name="Home after skip" pose="{home}" motion="JOINT"/>
                   <RaiseAlarm name="Alarm" code="502" message="not gripped after 3 attempts, skipped"/>
                 </Sequence>
               </Fallback>
             </Sequence>
           </LoopPickTargets>
+          <MoveTo name="Home" pose="{home}" motion="JOINT"/>
         </Sequence>
       </ReactiveSequence>
       <!-- reached when the guarded cycle failed: an alarm for an E-stop, any other error passes through -->
