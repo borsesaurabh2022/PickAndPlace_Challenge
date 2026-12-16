@@ -23,7 +23,7 @@ Use a shell without an active Python venv: the nodes run on the system Python, w
 
    ```bash
    mkdir -p ~/pickplace_ws/src && cd ~/pickplace_ws/src
-   git clone -b ROS2 https://github.com/borsesaurabh2022/Neura_PickAndPlace_Challenge.git
+   git clone -b ROS2 https://github.com/borsesaurabh2022/PickAndPlace_Challenge.git
    ```
 
 2. Install the dependencies (the first time on the machine, run `sudo rosdep init && rosdep update` before):
