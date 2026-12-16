@@ -198,7 +198,8 @@ Packages `pickplace_robot` and `pickplace_cycle`:
 
 - `robot_node`: the robot interface (moves, gripper, inputs, emergency stop) with a fake robot behind it.
 - `cycle_node`: the cycle as a behavior tree, started with `run_cycle`. Per part: wait for the part (3 s timeout),
-  approach, descend, grip and check, place, release, home.
+  approach, descend, grip and check, place, release. One detection per run, so the robot goes home only at the start
+  and after the last part, and between parts straight to the next one.
 - Failed grip: retried twice, then the part is skipped with alarm 502.
 - Emergency stop: aborts the run at any step with alarm 401; motion needs a `reset` afterwards.
 
@@ -216,8 +217,9 @@ ticks 50 times a second. Its leaves are plugins of this package:
 
 Sequences, fallbacks, a retry and a loop from BehaviorTree.CPP connect them into the cycle.
 
-**1. The cycle**: the E-stop guard is checked again on every tick, so it stops any running step; if the guarded cycle
-fails on an emergency stop, the emergency stop branch raises the alarm.
+**1. The cycle**: start at home, get the pick targets, pick and place each part, then home. The E-stop guard is
+checked again on every tick, so it stops any running step; if the guarded cycle fails on an emergency stop, the
+emergency stop branch raises the alarm.
 
 ![Behavior tree of the cycle](docs/images/behavior_tree_cycle.png)
 
@@ -261,7 +263,7 @@ ros2 topic echo /alarm                                             # alarms of t
 ```
 
 The tree can be watched live in Groot2 (port 1667); its free version only monitors trees of up to 20 nodes, this
-one has 41.
+one has 40.
 
 **Errors.** Every step of the tree reports a code. A failed grip is retried and then skipped with an alarm, an
 emergency stop aborts the run with an alarm, and any other error (part timeout, unreachable pose, missing server)
@@ -283,48 +285,39 @@ colcon test --packages-select pickplace_cycle --event-handlers console_direct+
 
 **1. Define edge cases and error handling methods that you would like to integrate and how?**
 
-Already handled: a missing camera or unreadable frame (retried, then reported), no parts or invalid input (a coded
-answer instead of a crash), poses out of reach or outside the calibrated area, a part that never arrives
-(timeout), a failed grip (retried, then skipped with an alarm) and an emergency stop at any step. I would add a
-check that the part is still held during transport and that the place position is free before releasing, and a
-watchdog that stops the cycle when `robot_state` stops arriving. Each would be a condition node in the behavior tree
-with its own error code, so the tree decides per code whether to retry, skip or stop, and every alarm and run result
-would be logged for later analysis.
+Already handled, the most important ones:
+
+- Missing camera or unreadable frame: retried, then reported.
+- No parts or invalid input: reported with an error code instead of a node crash.
+- Pose out of reach or outside the calibrated area: the move is refused; a pose outside the area is flagged as
+  extrapolated.
+- Part never arrives: the run stops after a timeout.
+- Emergency stop: aborts the run at any step with an alarm; motion needs a reset.
+
+For the future:
+
+- Part presence during transport: check through the gripper that the part is still held on the way to the place
+  position.
+- Place position free and aligned: check before placing the part.
+- Watchdog for the robot state: stop the cycle when `robot_state` stops arriving.
+
+Each would be a condition node in the behavior tree with its own error code, so the tree decides per code whether
+to retry, skip or stop.
 
 **2. A robot consistently picks 2 mm away from the target. Where do you look first?**
 
-A consistent offset is a systematic error, so I would look at the calibration first: whether the camera or the table
-moved since it was taken, and how well the calibration points fit (this solution checks their residual at start).
-Next the tool and the frames: a wrong TCP offset, gripper finger geometry or base frame shifts every pick by the same
-amount, and so does the part height, since the camera sees the top of the part while the calibration is for the
-table plane. To tell these apart I would put a marker at a known position and compare its detected pixel, the
-converted robot pose and the pose the robot actually reaches.
+A consistent offset is a systematic error, so I would look in this order:
+
+1. The camera calibration: make sure the camera itself is calibrated first, i.e. its intrinsic and extrinsic parameters and the lens distortion.
+2. The 4-point calibration: whether the camera or the table moved since it was taken, and how well the calibration points fit (their residuals; this solution checks them at start).
+3. The tool and the frames: a wrong TCP offset, gripper finger geometry or base frame shifts every pick by the same amount.
+4. A test cycle with a calibration master (a reference part at a known position): compare its detected pixel, the converted robot pose and the pose the robot actually reaches, to find the step that adds the offset.
 
 **3. What should the software do when an emergency stop is released?**
 
-Nothing should move on the release alone: the stop stays latched until an operator confirms it with a reset (here
-the `reset` service; until then every move is refused with `RESET_REQUIRED`). After the reset the software should
-first check the state: where the robot is and whether the gripper still holds a part. A new run should start only on
-an explicit command, from a safe position (home) and with a fresh detection, because parts may have been moved while
-the cell was stopped.
-
-
-## Known limitations
-
-- Detection: `threshold` misses white parts on white paper (`six_objects`: 4 of 6 found, `edges` finds all 6). Both
-  methods are tuned for contrasting parts on plain white paper; other light or backgrounds may need the parameters
-  in `pickplace_perception/config/perception.yaml`.
-- Real parts: a tall part away from the image centre shows a side wall, which `edges` can include in the box (in a
-  live test the centre moved by about 12 px). Hard shadows and parts smaller than about 40 x 40 px (camera too high)
-  are not found reliably; diffuse light from above and a camera close above the table help.
-- Calibration: a 2D affine map from 4 points, for a camera looking straight down. Lens distortion and the part
-  height (the camera sees the top of the part, the calibration is for the table plane) are not corrected.
-- Every part is picked at the same height (20 mm); the detection gives no part size or height.
-- The fake robot has no arm model, kinematics or collision check: the tool moves along straight lines, and the reach
-  is only checked as a distance from the base.
-- All parts are placed at the same place position.
-- One run picks the parts of one detection. After an emergency stop a new run detects again: a saved image then
-  shows all parts again, also those already placed; a live camera sees only the remaining ones.
+1. Nothing moves just because the button is released. The stop stays latched until an operator confirms it with a reset on the HMI (here the `reset` service); until then every move is refused with `RESET_REQUIRED`.
+2. After the reset, the software first checks the state of the cell: where the robot is and whether the gripper still holds a part. If it does, the operator is asked to remove it.
+3. A new run starts only on an explicit command. The robot moves home first and the parts are detected again, because they may have been moved while the cell was stopped.
 
 
 ## Error codes
@@ -361,9 +354,10 @@ with that code.
 - [x] Perception: save the annotated image to a file (`pickplace_perception/results/`).
 - [x] Write a section on the main design decisions.
 - [ ] Way forward: what I would do next.
-- [ ] Real test photo and its annotated result.
-- [ ] Test with a webcam and real objects.
-- [ ] Rewrite Part 4 in my own words.
-- [ ] Update the README for the design decisions, the way forward, the test photo and Part 4.
+- [x] Real test photo and its annotated result.
+- [x] Test with a webcam and real objects.
+- [x] Rewrite Part 4 in my own words.
+- [x] Update the README for the design decisions and the test photo.
+- [ ] Update the README for the way forward and Part 4.
 - [ ] Push the commits and create the merge request.
 - [ ] Check with a fresh clone before sending.
