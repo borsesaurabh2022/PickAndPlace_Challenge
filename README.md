@@ -7,8 +7,6 @@ cycle run.
 
 Built with ROS 2 Jazzy. No robot or special hardware is needed: a webcam or a saved image is enough.
 
-<!-- images to add: the annotated test photo and an RViz screenshot of the cycle -->
-
 
 ## Installation
 
@@ -241,7 +239,7 @@ In the **Cycle** tab choose `edges` (to pick all six parts) and press **Run cycl
 |---|---|---|
 | `source`, `device`, `image`, `method` | as in Perception | Camera and detection |
 | `grip_results` | empty | Scripted grip results at start, e.g. `"[false, false, false]"`; empty: every grip succeeds |
-| `cell_config` | `config/cell.yaml` | Home and place poses, part timeout, Groot2 port |
+| `cell_config` | `config/cell.yaml` | Home and place poses, part timeout |
 | `launch_rviz` | `false` | Opens RViz with the panel in the **Cycle** tab |
 
 ![Cycle in RViz](docs/images/cycle_rviz.png)
@@ -261,9 +259,6 @@ ros2 service call /reset std_srvs/srv/Trigger                      # enable moti
 ros2 param set /robot_node part_present false                      # no part: the wait times out
 ros2 topic echo /alarm                                             # alarms of the cycle
 ```
-
-The tree can be watched live in Groot2 (port 1667); its free version only monitors trees of up to 20 nodes, this
-one has 40.
 
 **Errors.** Every step of the tree reports a code. A failed grip is retried and then skipped with an alarm, an
 emergency stop aborts the run with an alarm, and any other error (part timeout, unreachable pose, missing server)
@@ -347,17 +342,3 @@ with that code.
 | 502 | `GRIP_FAILED` | cycle_node | No part held after 3 grip attempts: part skipped, alarm, the run ends ABORTED |
 | 503 | `SERVER_UNAVAILABLE` | cycle_node | A service or action the cycle needs is not running; the run stops |
 | 504 | `GOAL_REJECTED` | cycle_node | The robot refused a move, e.g. while still moving; the run stops |
-
-
-## To do
-
-- [x] Perception: save the annotated image to a file (`pickplace_perception/results/`).
-- [x] Write a section on the main design decisions.
-- [ ] Way forward: what I would do next.
-- [x] Real test photo and its annotated result.
-- [x] Test with a webcam and real objects.
-- [x] Rewrite Part 4 in my own words.
-- [x] Update the README for the design decisions and the test photo.
-- [ ] Update the README for the way forward and Part 4.
-- [ ] Push the commits and create the merge request.
-- [ ] Check with a fresh clone before sending.
