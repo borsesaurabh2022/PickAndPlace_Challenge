@@ -69,7 +69,7 @@ class Cell:
         self.log = tempfile.TemporaryFile(mode="w+")
         executable = os.path.join(get_package_prefix("pickplace_cycle"), "lib", "pickplace_cycle", "cycle_node")
         self.cycle = subprocess.Popen(
-            [executable, "--ros-args", "-r", f"__ns:={namespace}", "-p", "groot_port:=0"],
+            [executable, "--ros-args", "-r", f"__ns:={namespace}"],
             stdout=self.log,
             stderr=subprocess.STDOUT,
         )

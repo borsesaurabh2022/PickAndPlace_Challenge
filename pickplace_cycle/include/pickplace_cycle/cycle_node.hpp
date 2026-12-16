@@ -11,7 +11,6 @@
 
 #include "behaviortree_cpp/bt_factory.h"
 #include "behaviortree_cpp/loggers/abstract_logger.h"
-#include "behaviortree_cpp/loggers/groot2_publisher.h"
 #include "geometry_msgs/msg/pose.hpp"
 #include "pickplace_msgs/action/run_cycle.hpp"
 #include "rclcpp/rclcpp.hpp"
@@ -76,6 +75,12 @@ public:
    */
   void init();
 
+  /**
+   * @brief Wait for a running cycle to stop, then release the tree and the
+   * blackboard. They hold this node, which could otherwise not be destroyed
+   */
+  void close();
+
 private:
   rclcpp_action::GoalResponse
   handleGoal(const rclcpp_action::GoalUUID &uuid,
@@ -107,13 +112,11 @@ private:
   geometry_msgs::msg::Pose place_above_;
   double part_timeout_s_;
   double tick_rate_;
-  int groot_port_;
 
   BT::BehaviorTreeFactory factory_;
   BT::Blackboard::Ptr blackboard_;
   BT::Tree tree_;
   std::unique_ptr<StepLogger> step_logger_;
-  std::unique_ptr<BT::Groot2Publisher> groot_publisher_;
   rclcpp_action::Server<RunCycle>::SharedPtr server_;
   std::atomic<bool> running_{false};
 };

@@ -1,6 +1,8 @@
 // Licensed under MIT. See LICENSE file. Copyright Saurabh Borse.
 
+#include <chrono>
 #include <cmath>
+#include <csignal>
 #include <functional>
 #include <memory>
 #include <stdexcept>
@@ -108,7 +110,6 @@ CycleNode::CycleNode() : rclcpp::Node("cycle_node") {
       declare_parameter<double>("place_approach_offset_mm", 50.0) / 1000.0;
   part_timeout_s_ = declare_parameter<double>("part_timeout_s", 3.0);
   tick_rate_ = declare_parameter<double>("tick_rate", 50.0);
-  groot_port_ = declare_parameter<int>("groot_port", 1667);
   if (tree_file_.empty()) {
     tree_file_ =
         ament_index_cpp::get_package_share_directory("pickplace_cycle") +
@@ -137,10 +138,6 @@ void CycleNode::init() {
   tree_ = factory_.createTreeFromFile(tree_file_, blackboard_);
   step_logger_ =
       std::make_unique<StepLogger>(tree_.rootNode(), blackboard_, get_logger());
-  if (groot_port_ > 0) { // 0: no live view, e.g. for tests running side by side
-    groot_publisher_ =
-        std::make_unique<BT::Groot2Publisher>(tree_, groot_port_);
-  }
 
   using std::placeholders::_1;
   using std::placeholders::_2;
@@ -148,8 +145,7 @@ void CycleNode::init() {
       this, "run_cycle", std::bind(&CycleNode::handleGoal, this, _1, _2),
       std::bind(&CycleNode::handleCancel, this, _1),
       std::bind(&CycleNode::handleAccepted, this, _1));
-  RCLCPP_INFO(get_logger(), "Cycle ready: %s, Groot2 on port %d",
-              tree_file_.c_str(), groot_port_);
+  RCLCPP_INFO(get_logger(), "Cycle ready: %s", tree_file_.c_str());
 }
 
 rclcpp_action::GoalResponse
@@ -214,6 +210,17 @@ void CycleNode::execute(const std::shared_ptr<GoalHandle> goal_handle) {
   tree_.haltTree();
 
   fillCounts(*result);
+  if (!rclcpp::ok()) {
+    RCLCPP_WARN(get_logger(), "Cycle stopped by shutdown, %s",
+                summary(*result).c_str());
+    try {
+      goal_handle->abort(result); // ends the goal; the result can no longer
+                                  // be sent and throws
+    } catch (const std::runtime_error &) {
+    }
+    running_ = false;
+    return;
+  }
   if (status == BT::NodeStatus::SUCCESS && result->skipped_parts.empty()) {
     result->error_code = ErrorCodes::NONE;
     result->message = summary(*result);
@@ -235,6 +242,17 @@ void CycleNode::execute(const std::shared_ptr<GoalHandle> goal_handle) {
     goal_handle->abort(result);
   }
   running_ = false;
+}
+
+void CycleNode::close() {
+  // the run thread leaves its loop once rclcpp is shut down
+  for (int i = 0; running_ && i < 50; ++i) {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+  }
+  server_.reset();
+  step_logger_.reset();
+  tree_ = BT::Tree();
+  blackboard_.reset();
 }
 
 void CycleNode::fillCounts(RunCycle::Result &result) {
@@ -265,9 +283,15 @@ int main(int argc, char **argv) {
   } catch (const std::exception &error) {
     RCLCPP_FATAL(node->get_logger(), "%s, shutting down", error.what());
     rclcpp::shutdown();
+    node->close();
     return 1;
   }
   rclcpp::spin(node);
+  // ros2 launch forwards Ctrl+C a second time: it must not cut the shutdown
+  std::signal(SIGINT, SIG_IGN);
   rclcpp::shutdown();
+  std::signal(SIGINT, SIG_IGN); // shutdown restored the default handler
+  node->close();
+  node.reset(); // destroyed before the middleware is unloaded at exit
   return 0;
 }
