@@ -5,6 +5,7 @@
 Moves take simulated time and stop at once on an emergency stop; robot_state and TF show what the robot does.
 """
 
+import signal
 import sys
 import time
 
@@ -110,6 +111,8 @@ class RobotNode(Node):
         try:
             for i, pose in enumerate(path, 1):
                 time.sleep(self.step_s)
+                if not self.context.ok():  # shutting down: nobody waits for this move any more
+                    return result
                 if self.robot.estop_active:
                     error = RobotError(
                         ErrorCodes.EMERGENCY_STOP,
@@ -239,7 +242,7 @@ def main():
     try:
         executor.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
-        pass
+        signal.signal(signal.SIGINT, signal.SIG_IGN)  # ros2 launch forwards Ctrl+C a second time
     robot_node.destroy_node()
     rclpy.try_shutdown()
     return 0

@@ -5,6 +5,7 @@
 pixel_to_robot converts one pixel of the calibrated camera, get_pick_targets every part perception detects.
 """
 
+import signal
 import sys
 import threading
 
@@ -162,7 +163,7 @@ def main():
     try:
         executor.spin()
     except (KeyboardInterrupt, ExternalShutdownException):
-        pass
+        signal.signal(signal.SIGINT, signal.SIG_IGN)  # ros2 launch forwards Ctrl+C a second time
     calibration_node.destroy_node()
     rclpy.try_shutdown()
     return 0

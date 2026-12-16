@@ -6,6 +6,7 @@ A failing source is retried, and the node exits only when exit_on_failure is set
 """
 
 from pathlib import Path
+import signal
 import sys
 import time
 
@@ -180,7 +181,7 @@ def main():
     try:
         rclpy.spin(camera_node)
     except (KeyboardInterrupt, ExternalShutdownException):
-        pass
+        signal.signal(signal.SIGINT, signal.SIG_IGN)  # ros2 launch forwards Ctrl+C a second time
     except PerceptionError as error:  # exit_on_failure
         camera_node.get_logger().fatal(f"{error}, shutting down")
         exit_code = 1

@@ -5,6 +5,7 @@
 from dataclasses import fields
 from dataclasses import replace
 import os
+import signal
 import sys
 
 import cv2
@@ -182,7 +183,7 @@ def main():
     try:
         rclpy.spin(perception_node)
     except (KeyboardInterrupt, ExternalShutdownException):
-        pass
+        signal.signal(signal.SIGINT, signal.SIG_IGN)  # ros2 launch forwards Ctrl+C a second time
     perception_node.destroy_node()
     rclpy.try_shutdown()
     return 0
