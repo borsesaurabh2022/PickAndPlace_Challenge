@@ -49,6 +49,7 @@ Visualization Manager:
       Name: Pick targets
       Namespaces:
         calibrated_area: true
+        calibration_points: true
         camera_field: true
       Topic:
         Depth: 1
@@ -72,7 +73,7 @@ Visualization Manager:
         Value: pose_image
       Value: true
     - Class: rviz_default_plugins/Image
-      Enabled: false
+      Enabled: true
       Max Value: 1
       Median window: 5
       Min Value: 0
@@ -84,7 +85,7 @@ Visualization Manager:
         History Policy: Keep Last
         Reliability Policy: Reliable
         Value: annotated_image
-      Value: false
+      Value: true
   Enabled: true
   Global Options:
     Background Color: 48; 48; 48
@@ -100,7 +101,7 @@ Visualization Manager:
   Views:
     Current:
       Class: rviz_default_plugins/Orbit
-      Distance: 0.5805384516716003
+      Distance: 0.5887449383735657
       Enable Stereo Rendering:
         Stereo Eye Separation: 0.05999999865889549
         Stereo Focal Distance: 1
@@ -115,10 +116,10 @@ Visualization Manager:
       Invert Z Axis: false
       Name: Current View
       Near Clip Distance: 0.009999999776482582
-      Pitch: 0.5547972321510315
+      Pitch: 0.8147969841957092
       Target Frame: <Fixed Frame>
       Value: Orbit (rviz_default_plugins)
-      Yaw: 0.0799991637468338
+      Yaw: 6.273186683654785
     Saved: ~
 Window Geometry:
   Annotated image:
@@ -132,5 +133,5 @@ Window Geometry:
   Hide Right Dock: false
   Poses:
     collapsed: false
-  QMainWindow State: 000000ff00000000fd00000002000000000000021000000573fc0200000003fb0000001e0041006e006e006f0074006100740065006400200069006d0061006700650000000000ffffffff0000002201000003fb000000100044006900730070006c0061007900730100000051000001900000010201000003fb0000000800430065006c006c01000001e2000003e2000002800100000300000001000003a500000573fc0200000001fb0000000a0050006f0073006500730100000051000005730000002201000003000004490000057300000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
+  QMainWindow State: 000000ff00000000fd00000002000000000000021000000573fc0200000002fb000000100044006900730070006c0061007900730100000051000001900000010201000003fb0000000800430065006c006c01000001e2000003e2000002dd0100000300000001000003b900000573fc0200000002fb0000001e0041006e006e006f0074006100740065006400200069006d0061006700650100000051000002b90000002201000003fb0000000a0050006f007300650073010000030b000002b90000002201000003000004350000057300000004000000040000000800000008fc0000000100000002000000010000000a0054006f006f006c00730100000000ffffffff0000000000000000
   Width: 2560
