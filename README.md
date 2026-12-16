@@ -44,6 +44,27 @@ Use a shell without an active Python venv: the nodes run on the system Python, w
    ```
 
 
+## Main design decisions
+
+- **One ROS 2 package per part.** Perception, calibration, robot and cycle are separate nodes that only talk through services, actions and topics from `pickplace_msgs`, so each part runs, is tested and can be replaced on its own.
+
+- **Two detection methods.** `threshold` is based on binary segmentation, `edges` on Canny edge detection; with both, the centre and angle of each part come from its rotated bounding box. The method is chosen per request.
+
+- **Calibration.** An affine transformation from pixels to robot coordinates, fitted to the 4 calibration points by least squares, with a residual check at start: points that do not fit within 1 mm stop the node instead of giving wrong poses.
+
+- **Robot interface.** `robot_node` offers a `move_to` action, `gripper` and `reset` services and `estop` and `robot_state` topics, with a fake robot behind it.
+
+- **Cycle.** A behavior tree (BehaviorTree.CPP) with the grip retries and skipping a part in the tree, and an E-stop guard checked on every tick, so the emergency stop interrupts any step.
+
+- **Error handling.** One central list of error codes for every service, action and alarm; the tree decides per code to retry (failed grip), skip the part, abort with an alarm (emergency stop) or stop the run.
+
+- **Emergency stop.** Latched: after the release, motion stays disabled until a `reset`, and a new run starts at home with a fresh detection.
+
+- **Tests.** No hardware needed: the webcam is faked, and the cycle tests run the real `cycle_node` against the fake robot.
+
+- **Visualization.** An RViz panel with one tab per part to trigger each step and see its result: detections, pick poses as TF frames and the running cycle.
+
+
 ## Solution
 
 Each part is its own ROS 2 package and runs on its own. All commands below run in the workspace (`~/pickplace_ws`)
@@ -77,17 +98,18 @@ ros2 launch pickplace_perception perception.launch.py source:=webcam device:=/de
 |---|---|---|
 | `source` | `webcam` | `webcam` or `image` |
 | `device` | `/dev/video0` | Webcam device; a link from `/dev/v4l/by-id/` stays the same across reboots |
-| `image` | `six_objects` | Sample image (`six_objects`, `four_objects`) or the path to your own image |
+| `image` | `six_objects` | Sample image (`six_objects`, `four_objects`, `real_objects`) or the path to your own image |
 | `method` | `threshold` | `threshold` or `edges` |
 | `launch_rviz` | `false` | Opens RViz with the **Perception** tab |
 
 **Results** from `pickplace_perception/results/`: `threshold` misses the two white parts of `six_objects`, `edges`
-finds all six.
+finds all six. `real_objects` is a webcam photo (640 x 480) of five real parts; both methods find all five.
 
 | Image | `threshold` | `edges` |
 |---|---|---|
 | <img src="pickplace_perception/data/four_objects.jpg" height="210"> | <img src="pickplace_perception/results/threshold/four_objects_annotated.jpg" height="210"> | <img src="pickplace_perception/results/edges/four_objects_annotated.jpg" height="210"> |
 | <img src="pickplace_perception/data/six_objects.jpg" height="210"> | <img src="pickplace_perception/results/threshold/six_objects_annotated.jpg" height="210"> | <img src="pickplace_perception/results/edges/six_objects_annotated.jpg" height="210"> |
+| <img src="pickplace_perception/data/real_objects.jpg" height="210"> | <img src="pickplace_perception/results/threshold/real_objects_annotated.jpg" height="210"> | <img src="pickplace_perception/results/edges/real_objects_annotated.jpg" height="210"> |
 
 Without RViz, ask for the parts with:
 
@@ -257,50 +279,6 @@ colcon test --packages-select pickplace_cycle --event-handlers console_direct+
   `RESET_REQUIRED` until reset, then the next run succeeds).
 
 
-## Error codes
-
-Every service, action and alarm reports one code of `pickplace_msgs/msg/ErrorCodes.msg`, and the logs show it as
-`[NAME] : message`. A code from an earlier step is passed on unchanged, e.g. a perception error ends a cycle run
-with that code.
-
-| Code | Name | Raised by | Meaning and reaction |
-|---|---|---|---|
-| 101 | `WEBCAM_MISSING` | camera_node | Webcam not connected, in use or not permitted; retried |
-| 102 | `WEBCAM_READ_FAILED` | camera_node | The webcam gave no frame; reopened and retried |
-| 103 | `CAMERA_UNAVAILABLE` | camera_node | Still no frame after 3 attempts 1 s apart; retried every 5 s |
-| 104 | `IMAGE_MISSING` | camera_node | Image file not found; retried |
-| 105 | `IMAGE_UNREADABLE` | camera_node | Image file cannot be read; retried |
-| 201 | `NO_IMAGE` | perception_node | No frame yet, or the webcam frame is older than 2 s |
-| 202 | `INVALID_IMAGE` | perception_node, calibration_node | The frame cannot be converted, or the image is not 4:3 |
-| 203 | `INVALID_METHOD` | perception_node | Method is neither `threshold` nor `edges` |
-| 204 | `NO_PARTS_FOUND` | perception_node | No part in the image |
-| 301 | `CALIBRATION_INVALID` | calibration_node | Points do not fit an affine transform (off by more than 1 mm, or on one line); the node stops at start |
-| 302 | `OUTSIDE_CALIBRATED_AREA` | calibration_node | Warning only: the pose is extrapolated and flagged |
-| 303 | `PERCEPTION_UNAVAILABLE` | calibration_node | No perception, or no answer within 5 s |
-| 401 | `EMERGENCY_STOP` | robot_node, cycle_node | Emergency stop pressed: motion stops, the run aborts with an alarm |
-| 402 | `POSE_UNREACHABLE` | robot_node | Pose below the table or out of reach (0.12 to 0.45 m from the base); move refused |
-| 403 | `RESET_REQUIRED` | robot_node, cycle_node | Emergency stop released; motion disabled until `reset` |
-| 501 | `PART_TIMEOUT` | cycle_node | No part present within 3 s; the run stops |
-| 502 | `GRIP_FAILED` | cycle_node | No part held after 3 grip attempts: part skipped, alarm, the run ends ABORTED |
-| 503 | `SERVER_UNAVAILABLE` | cycle_node | A service or action the cycle needs is not running; the run stops |
-| 504 | `GOAL_REJECTED` | cycle_node | The robot refused a move, e.g. while still moving; the run stops |
-
-
-## Known limitations
-
-- Detection: `threshold` misses white parts on white paper (`six_objects`: 4 of 6 found, `edges` finds all 6). Both
-  methods are tuned for contrasting parts on plain white paper; other light or backgrounds may need the parameters
-  in `pickplace_perception/config/perception.yaml`.
-- Calibration: a 2D affine map from 4 points, for a camera looking straight down. Lens distortion and the part
-  height (the camera sees the top of the part, the calibration is for the table plane) are not corrected.
-- Every part is picked at the same height (20 mm); the detection gives no part size or height.
-- The fake robot has no arm model, kinematics or collision check: the tool moves along straight lines, and the reach
-  is only checked as a distance from the base.
-- All parts are placed at the same place position.
-- One run picks the parts of one detection. After an emergency stop a new run detects again: a saved image then
-  shows all parts again, also those already placed; a live camera sees only the remaining ones.
-
-
 ## Part 4: Written questions
 
 **1. Define edge cases and error handling methods that you would like to integrate and how?**
@@ -331,7 +309,61 @@ an explicit command, from a safe position (home) and with a fresh detection, bec
 the cell was stopped.
 
 
+## Known limitations
+
+- Detection: `threshold` misses white parts on white paper (`six_objects`: 4 of 6 found, `edges` finds all 6). Both
+  methods are tuned for contrasting parts on plain white paper; other light or backgrounds may need the parameters
+  in `pickplace_perception/config/perception.yaml`.
+- Real parts: a tall part away from the image centre shows a side wall, which `edges` can include in the box (in a
+  live test the centre moved by about 12 px). Hard shadows and parts smaller than about 40 x 40 px (camera too high)
+  are not found reliably; diffuse light from above and a camera close above the table help.
+- Calibration: a 2D affine map from 4 points, for a camera looking straight down. Lens distortion and the part
+  height (the camera sees the top of the part, the calibration is for the table plane) are not corrected.
+- Every part is picked at the same height (20 mm); the detection gives no part size or height.
+- The fake robot has no arm model, kinematics or collision check: the tool moves along straight lines, and the reach
+  is only checked as a distance from the base.
+- All parts are placed at the same place position.
+- One run picks the parts of one detection. After an emergency stop a new run detects again: a saved image then
+  shows all parts again, also those already placed; a live camera sees only the remaining ones.
+
+
+## Error codes
+
+Every service, action and alarm reports one code of `pickplace_msgs/msg/ErrorCodes.msg`, and the logs show it as
+`[NAME] : message`. A code from an earlier step is passed on unchanged, e.g. a perception error ends a cycle run
+with that code.
+
+| Code | Name | Raised by | Meaning and reaction |
+|---|---|---|---|
+| 101 | `WEBCAM_MISSING` | camera_node | Webcam not connected, in use or not permitted; retried |
+| 102 | `WEBCAM_READ_FAILED` | camera_node | The webcam gave no frame; reopened and retried |
+| 103 | `CAMERA_UNAVAILABLE` | camera_node | Still no frame after 3 attempts 1 s apart; retried every 5 s |
+| 104 | `IMAGE_MISSING` | camera_node | Image file not found; retried |
+| 105 | `IMAGE_UNREADABLE` | camera_node | Image file cannot be read; retried |
+| 201 | `NO_IMAGE` | perception_node | No frame yet, or the webcam frame is older than 2 s |
+| 202 | `INVALID_IMAGE` | perception_node, calibration_node | The frame cannot be converted, or the image is not 4:3 |
+| 203 | `INVALID_METHOD` | perception_node | Method is neither `threshold` nor `edges` |
+| 204 | `NO_PARTS_FOUND` | perception_node | No part in the image |
+| 301 | `CALIBRATION_INVALID` | calibration_node | Points do not fit an affine transform (off by more than 1 mm, or on one line); the node stops at start |
+| 302 | `OUTSIDE_CALIBRATED_AREA` | calibration_node | Warning only: the pose is extrapolated and flagged |
+| 303 | `PERCEPTION_UNAVAILABLE` | calibration_node | No perception, or no answer within 5 s |
+| 401 | `EMERGENCY_STOP` | robot_node, cycle_node | Emergency stop pressed: motion stops, the run aborts with an alarm |
+| 402 | `POSE_UNREACHABLE` | robot_node | Pose below the table or out of reach (0.12 to 0.45 m from the base); move refused |
+| 403 | `RESET_REQUIRED` | robot_node, cycle_node | Emergency stop released; motion disabled until `reset` |
+| 501 | `PART_TIMEOUT` | cycle_node | No part present within 3 s; the run stops |
+| 502 | `GRIP_FAILED` | cycle_node | No part held after 3 grip attempts: part skipped, alarm, the run ends ABORTED |
+| 503 | `SERVER_UNAVAILABLE` | cycle_node | A service or action the cycle needs is not running; the run stops |
+| 504 | `GOAL_REJECTED` | cycle_node | The robot refused a move, e.g. while still moving; the run stops |
+
+
 ## To do
 
 - [x] Perception: save the annotated image to a file (`pickplace_perception/results/`).
-- [ ] Own test photo of real parts, with its annotated result.
+- [x] Write a section on the main design decisions.
+- [ ] Way forward: what I would do next.
+- [ ] Real test photo and its annotated result.
+- [ ] Test with a webcam and real objects.
+- [ ] Rewrite Part 4 in my own words.
+- [ ] Update the README for the design decisions, the way forward, the test photo and Part 4.
+- [ ] Push the commits and create the merge request.
+- [ ] Check with a fresh clone before sending.
